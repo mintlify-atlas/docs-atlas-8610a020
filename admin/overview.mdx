@@ -1,0 +1,89 @@
+---
+title: "Admin panel overview"
+description: "Navigate and use the React-based admin web panel for Servicios Main PC."
+---
+
+The admin panel is a React + TypeScript single-page application built with Vite and Tailwind CSS. It connects to the FastAPI backend and lets you manage every entity in the platform: reports, clients, technicians, printers, policies, and sync history.
+
+## Accessing the panel
+
+During development, open your browser and navigate to:
+
+```
+http://localhost:5173
+```
+
+Log in with your admin credentials (email and password). The backend issues a JWT that the panel stores and attaches automatically to every subsequent request.
+
+<Note>
+  You must start the backend before launching the admin panel — the login request will fail if the API is unreachable.
+</Note>
+
+## Getting started
+
+<Steps>
+  <Step title="Start the backend">
+    ```bash
+    cd server
+    source venv/bin/activate   # Windows: venv\Scripts\activate
+    alembic upgrade head
+    uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+    ```
+  </Step>
+  <Step title="Start the admin web panel">
+    ```bash
+    cd admin-web
+    npm install
+    npm run dev
+    ```
+  </Step>
+  <Step title="Log in">
+    Open `http://localhost:5173` and enter your admin email and password. You are redirected to the **Dashboard** on success.
+  </Step>
+</Steps>
+
+## Layout
+
+The panel uses a fixed navy sidebar on the left and a main content area on the right. The **Header** component at the top of the content area displays the current section title.
+
+### Sidebar navigation
+
+The sidebar links to every top-level section:
+
+| Section | Path | Description |
+|---|---|---|
+| **Dashboard** | `/` | KPI summary and live sync status |
+| **Reports** | `/reports` | Paginated service report table with filters |
+| **Clients** | `/clients` | Client CRUD with plants, areas, and printer counts |
+| **Technicians** | `/technicians` | Technician card grid and profile pages |
+| **Printers** | `/printers` | Printer table with debounced search |
+| **Policies** | `/policies` | Maintenance contracts and visit management |
+| **Sync** | `/sync` | Sync counters and paginated history |
+
+## Dashboard
+
+The **Dashboard** page (`/`) gives you an at-a-glance view of the platform's current state.
+
+### KPI cards
+
+Four metric cards are displayed at the top of the page:
+
+| Card | What it counts |
+|---|---|
+| **Reportes este mes** | Total service reports created in the current calendar month |
+| **Clientes activos** | Total registered active clients |
+| **Impresoras en atención** | Printers whose status is `En Atención` |
+| **Pólizas por vencer** | Policies with status `Expiring` |
+
+Each card polls the relevant API endpoint on page load. Values render as bold numerals with a colored left border and icon.
+
+### Recent sync table
+
+Below the KPI cards, a table shows the **five most recent sync events** from the mobile app. The table auto-refreshes every 30 seconds and displays:
+
+- **Fecha** — timestamp of the sync event
+- **Tipo** — entity type (`Reporte`, `Archivo`, or `Firma`)
+- **Acción** — action performed (e.g., `upload`)
+- **Estado** — status badge: `Sincronizado`, `Error`, or `Pendiente`
+
+An animated "Actualizando…" label appears while the query is in-flight.

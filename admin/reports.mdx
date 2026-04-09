@@ -1,0 +1,133 @@
+---
+title: "Managing reports"
+description: "Review, filter, approve, and reject technical service reports in the admin panel."
+---
+
+The **Reports** page (`/reports`) lists every service report uploaded from the mobile app. You can filter the table, inspect individual reports, view attached photos and signatures, open the generated PDF, and approve or reject reports.
+
+## Reports list
+
+The table shows 15 reports per page with these columns:
+
+| Column | Description |
+|---|---|
+| **Código** | Human-readable report code, e.g., `R-0001` |
+| **Impresora** | Printer serial number |
+| **Cliente** | Client name |
+| **Técnico** | Technician name |
+| **Fecha** | Service date |
+| **Tipo** | Service type |
+| **Estado** | Current report status badge |
+
+### Filtering reports
+
+The filter bar above the table lets you narrow results by:
+
+- **Client** — dropdown populated from `GET /api/admin/clients`
+- **Technician** — dropdown populated from `GET /api/admin/technicians`
+- **Status** — one of `Draft`, `Signed`, `Synced`, `Reviewed-Approved`, or `Reviewed-Rejected`
+- **Date range** — **Desde** and **Hasta** date pickers
+
+All filters reset the page back to the first page. Click **Limpiar** to clear all active filters.
+
+### Report statuses
+
+| Status value | Label displayed | Meaning |
+|---|---|---|
+| `Draft` | Borrador | Created on device but not yet signed |
+| `Signed` | Firmado | Signed on device, awaiting sync or review |
+| `signed` | Firmado | Lowercase variant (treated identically) |
+| `pending_delivery` | Pendiente entrega | Associated with an active policy visit; awaits global delivery signature |
+| `Synced` | Sincronizado | Successfully uploaded to the server |
+| `Reviewed-Approved` | Aprobado | Reviewed and approved by an admin |
+| `Reviewed-Rejected` | Rechazado | Reviewed and rejected by an admin |
+
+## Report detail panel
+
+Click any row in the table to open the detail modal for that report. The modal fetches two endpoints in parallel:
+
+```typescript
+GET /api/admin/reports/{id}        // report detail + checklist + signature metadata
+GET /api/admin/reports/{id}/files  // photo URLs, signature URL, PDF URL
+```
+
+The modal is split into two columns:
+
+**Left column:**
+- General information: client, printer serial, technician, service date, service type, sync timestamp
+- Technical data: linear inch counter, darkness level, photo count
+- Client signature: signer name, role, and the signature rendered as a PNG image
+- Observations and internal notes (when present)
+
+**Right column:**
+- Technical checklist: each item from `technical_checkboxes` JSON rendered as a labeled row with a check or cross
+- Photo gallery: thumbnails arranged in a 3-column grid
+
+### Viewing photos (lightbox)
+
+Click any photo thumbnail to open the lightbox viewer. Use the left and right arrow buttons to navigate between photos. The current position is shown as `{n} / {total}` at the bottom. Click outside the image or press the close button to dismiss.
+
+### Viewing the PDF
+
+If a PDF was generated for the report, a **Ver PDF** button appears in the modal header. Clicking it opens the PDF in a new browser tab.
+
+```typescript
+// The PDF URL is returned by:
+GET /api/admin/reports/{id}/files
+// Response shape:
+{ photos: string[], signature: string | null, pdf: string | null }
+```
+
+## Approving and rejecting reports
+
+<Note>
+  The review endpoint is defined in `admin-web/src/api/endpoints.ts` as `API.reports.review(id)` → `POST /api/admin/reports/{id}/review`.
+</Note>
+
+To approve or reject a report, send a POST request to:
+
+```
+POST /api/admin/reports/{id}/review
+```
+
+Example request body:
+
+```json
+{ "action": "approve" }
+```
+
+or
+
+```json
+{ "action": "reject" }
+```
+
+After a successful review the report status changes to `Reviewed-Approved` or `Reviewed-Rejected` respectively.
+
+## Sync history page
+
+The **Sync** page (`/sync`) complements the reports view by showing the raw sync activity log from the mobile app.
+
+### Summary counters
+
+Three cards at the top of the page display live totals fetched from `GET /api/sync/status`:
+
+| Card | Field | Color |
+|---|---|---|
+| **Sincronizados** | `synced` | Green |
+| **Con error** | `failed` | Red |
+| **Pendientes** | `pending` | Amber |
+
+Counters auto-refresh every 30 seconds.
+
+### Sync history table
+
+Below the counters, a paginated table (25 rows per page) shows each sync event. You can filter by:
+
+- **Status** — `synced`, `error`, or `pending`
+- **Entity type** — `report`, `file`, or `signature`
+- **Date range** — **Desde** and **Hasta**
+
+Columns: **Fecha**, **Tipo**, **Acción**, **Estado**, **Error** (truncated error message on failure).
+
+The table also auto-refreshes every 30 seconds; an animated "Actualizando…" label appears while a background fetch is running.

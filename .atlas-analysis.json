@@ -1,0 +1,111 @@
+{
+  "projectType": "saas",
+  "projectName": "Servicios Main PC",
+  "projectDescription": "Offline-first mobile and web platform for managing technical service reports, maintenance policies, and printer fleet operations for barcode printer technicians.",
+  "theme": "palm",
+  "primaryColor": "#1E3A5F",
+  "lightColor": "#2E6BAD",
+  "darkColor": "#0F1E30",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Mobile App",
+            "pages": [
+              "mobile/setup",
+              "mobile/reports",
+              "mobile/policies",
+              "mobile/sync"
+            ]
+          },
+          {
+            "group": "Admin Panel",
+            "pages": [
+              "admin/overview",
+              "admin/reports",
+              "admin/entities",
+              "admin/policies"
+            ]
+          },
+          {
+            "group": "Backend",
+            "pages": [
+              "backend/setup",
+              "backend/auth",
+              "backend/database"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Authentication",
+            "pages": [
+              "api/auth"
+            ]
+          },
+          {
+            "group": "Sync",
+            "pages": [
+              "api/sync"
+            ]
+          },
+          {
+            "group": "Admin",
+            "pages": [
+              "api/admin-reports",
+              "api/admin-entities",
+              "api/admin-policies"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Offline-first Flutter mobile app with local SQLite storage via Drift",
+    "Technical service reports with photo capture, digital signatures, and PDF generation",
+    "QR code scanning for printer identification",
+    "Maintenance policy management with scheduled visits and coverage tracking",
+    "Bidirectional sync with retry queue and JWT authentication",
+    "React admin panel with real-time KPIs, paginated reports, and lightbox photo gallery",
+    "Full CRUD for clients, technicians, printers, plants, and areas",
+    "Automated visit scheduling and technician assignment to policies",
+    "Alembic database migrations for PostgreSQL"
+  ],
+  "publicApiSurface": [
+    "POST /api/auth/login",
+    "POST /api/reports",
+    "POST /api/reports/bulk",
+    "POST /api/files",
+    "GET /api/sync/status",
+    "GET /api/sync/download",
+    "GET /api/admin/reports",
+    "GET /api/admin/reports/{id}",
+    "POST /api/admin/reports/{id}/review",
+    "GET/POST/PUT/DELETE /api/admin/clients",
+    "GET/POST/PUT/DELETE /api/admin/technicians",
+    "GET/POST/PUT/DELETE /api/admin/printers",
+    "GET/POST /api/admin/plants",
+    "GET/POST /api/admin/areas",
+    "GET/POST/PUT/DELETE /api/admin/catalog/models",
+    "GET/POST/PUT/DELETE /api/admin/policies",
+    "POST/DELETE /api/admin/policies/{id}/printers",
+    "GET /api/admin/policies/{id}/visits",
+    "POST /api/admin/policies/{id}/visits/generate",
+    "PATCH /api/admin/policies/{id}/visits/{visit_id}",
+    "GET /api/admin/sync/history"
+  ]
+}

@@ -1,0 +1,58 @@
+---
+title: "Servicios Main PC"
+description: "Offline-first platform for managing technical service reports, maintenance policies, and barcode printer fleet operations."
+---
+
+Servicios Main PC is a complete field service management platform built for barcode printer technicians. It consists of a Flutter mobile app, a FastAPI backend, and a React admin panel — all working together to streamline technical service workflows.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Set up the backend, admin panel, and mobile app in minutes
+  </Card>
+  <Card title="Architecture" icon="diagram-project" href="/architecture">
+    Understand the system design and offline-first approach
+  </Card>
+  <Card title="Mobile App" icon="mobile" href="/mobile/setup">
+    Configure and use the Flutter app on Android and iOS
+  </Card>
+  <Card title="Admin Panel" icon="chart-line" href="/admin/overview">
+    Manage reports, technicians, printers, and policies from the web
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/auth">
+    Explore the full REST API used by the mobile app and admin panel
+  </Card>
+  <Card title="Backend Setup" icon="server" href="/backend/setup">
+    Deploy the FastAPI backend with PostgreSQL
+  </Card>
+</CardGroup>
+
+## What is Servicios Main PC?
+
+The platform covers the full lifecycle of a technical service visit:
+
+- **Technicians** use the Flutter mobile app to create service reports with photos, checklists, and digital signatures — all stored locally and synced when connectivity is available.
+- **Administrators** use the React web panel to review reports, manage the printer fleet, configure maintenance policies, and track sync activity.
+- **The FastAPI backend** coordinates data between the mobile app and admin panel, handles file uploads, and manages JWT-based authentication.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Offline-first reports" icon="wifi-slash">
+    Create full service reports — including photos and signatures — with no internet connection. Data syncs automatically when back online.
+  </Card>
+  <Card title="QR code scanning" icon="qrcode">
+    Identify printers instantly by scanning their QR code from the mobile app.
+  </Card>
+  <Card title="Maintenance policies" icon="file-contract">
+    Define coverage agreements with scheduled visits, assigned printers, and delivery signatures.
+  </Card>
+  <Card title="PDF generation" icon="file-pdf">
+    Automatically generate professional PDF reports with embedded photos and signatures.
+  </Card>
+  <Card title="Bidirectional sync" icon="arrows-rotate">
+    The app downloads policies and printer assignments from the server, and uploads completed reports with automatic retry on failure.
+  </Card>
+  <Card title="Admin dashboard" icon="gauge">
+    Real-time KPIs for reports, technicians, printers under service, and active policies.
+  </Card>
+</CardGroup>

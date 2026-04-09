@@ -1,0 +1,109 @@
+---
+title: "Service reports"
+description: "Create, complete, and submit technical service reports from the mobile app."
+---
+
+## Report creation flow
+
+<Steps>
+  <Step title="Scan QR or search for a printer">
+    From the dashboard, tap the QR scanner or navigate to the printer inventory. Scanning a QR code on the printer routes you directly to `printer_confirmation_screen.dart`, which confirms the equipment details. If the printer belongs to a policy with an active visit, a **"Visit X/N in progress"** banner appears here.
+
+    You can also search the local printer inventory by model, serial number, or client.
+  </Step>
+
+  <Step title="Complete the 8-item technical checklist">
+    The **Revisión Técnica** section in `express_capture_screen.dart` presents the checklist defined in `capture_provider.dart`:
+
+    ```dart
+    const List<String> kChecklistItems = <String>[
+      'Mantenimiento general',
+      'Calibración sensores',
+      'Rodillo dañado',
+      'Cabezal dañado',
+      'Sensor ribbon dañado',
+      'Sensor papel dañado',
+      'Pruebas',
+      'Otros',
+    ];
+    ```
+
+    You must select at least one item before you can proceed. The selections are stored as a `Map<String, bool>` in `CaptureState` and serialized to JSON when saved.
+  </Step>
+
+  <Step title="Capture equipment photos">
+    The **Evidencia Fotográfica** section lets you take photos with the camera or import from the gallery. At least one photo is required. Photos are stored as local file paths in `CaptureState.photoPaths` and copied to the app's documents directory when the report is saved.
+  </Step>
+
+  <Step title="Enter counter, darkness level, and label type">
+    - **Contador de Pulgadas** — integer, required.
+    - **Nivel de Darkness** — decimal, optional.
+    - **Tipo de Etiqueta** — chip selection from `kLabelTypes`:
+
+    ```dart
+    const List<String> kLabelTypes = <String>[
+      'Papel TT',
+      'Papel TD',
+      'Plástica (BOPP/Poliéster)',
+    ];
+    ```
+
+    You also select the service type (**Preventivo**, **Correctivo**, **Diagnóstico**, or **Instalación**) via a segmented button at the top of the screen.
+  </Step>
+
+  <Step title="Review the report summary">
+    Tapping **Revisar Reporte** commits the form values to `CaptureState` via `captureProvider.notifier.commitFormValues()` and navigates to `report_summary_screen.dart`. Review all entered data before proceeding to signatures.
+  </Step>
+
+  <Step title="Collect technician and client digital signatures">
+    `signature_screen.dart` presents a signature canvas powered by the `signature ^5.0.0` package. Before showing the canvas, the screen checks whether the printer belongs to a policy with an active `in_progress` visit.
+
+    | Condition | Result |
+    |---|---|
+    | No policy | `Signed` — individual client signature collected |
+    | Policy without `in_progress` visit | `Signed` — individual client signature collected |
+    | Policy **with** `in_progress` visit | `pending_delivery` — report saved without individual signature; global delivery signature collected later |
+
+    For the `Signed` path, you enter the signer's full name and role, then draw the signature. The PNG is saved to `reports/signatures/` in the app documents directory and enqueued for upload to `POST /api/files`.
+  </Step>
+
+  <Step title="Generate PDF and save locally">
+    After saving, `PdfService.generateReportPdf()` in `lib/features/reports/services/pdf_service.dart` builds an A4 PDF with:
+
+    - **Header** — company logo, report code, service type, and date.
+    - **Client information** — name, RFC, address, plant, and area.
+    - **Printer data** — code, serial number, model (brand + model name + DPI), counter, darkness level, and label type.
+    - **Technical checklist** — table with Sí/No status per item.
+    - **Notes** — if entered.
+    - **Signatures** — technician (left) and client (right), both embedded as PNG images.
+    - **Photo evidence** — separate page, two-column grid.
+
+    The PDF is saved to `reports/pdfs/report_<id>.pdf` and enqueued for sync via `POST /api/files` with `fileCategory: 'pdf'`.
+  </Step>
+</Steps>
+
+## Signature and delivery logic
+
+The report status after signature depends on whether the printer is part of an active policy visit:
+
+| Condition | Report status | Signature behavior |
+|---|---|---|
+| No policy | `Signed` | Individual signature screen — client signs immediately |
+| Policy without `in_progress` visit | `Signed` | Individual signature screen — client signs immediately |
+| Policy **with** `in_progress` visit | `pending_delivery` | No individual signature — report waits for global delivery signature |
+
+This logic is implemented in `signature_screen.dart:_checkAndHandleActiveVisit()`, which queries `policyPrinters` and `activeVisitProvider` before rendering the canvas.
+
+<Note>
+For `pending_delivery` reports, the app saves the report and all sync queue entries immediately, then navigates to the policy delivery success screen. The client signs once for all equipment at the end of the visit in `policy_delivery_signature_screen.dart`.
+</Note>
+
+## Key files
+
+| File | Role |
+|---|---|
+| `lib/features/reports/presentation/express_capture_screen.dart` | Main capture form — checklist, photos, counter, darkness, label type |
+| `lib/features/reports/presentation/report_summary_screen.dart` | Read-only review before signature |
+| `lib/features/signature/presentation/signature_screen.dart` | Signature canvas with `pending_delivery` detection logic |
+| `lib/features/reports/services/pdf_service.dart` | PDF generation for individual reports and policy deliveries |
+| `lib/features/reports/providers/capture_provider.dart` | Riverpod state for the report in progress (`CaptureState`) |

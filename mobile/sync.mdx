@@ -1,0 +1,129 @@
+---
+title: "Data synchronization"
+description: "How the mobile app syncs reports, files, and policy data with the backend."
+---
+
+## Offline-first model
+
+All data is stored locally in a SQLite database managed by Drift (schema version 9, defined in `lib/data/local/app_database.dart`). The app is fully functional without a network connection — technicians can create reports, capture photos, and collect signatures at any time.
+
+Synchronization with the FastAPI backend is **eventual and asynchronous**. The app queues every operation in the `SyncQueue` table and uploads them when connectivity is available.
+
+## Upload flow
+
+When you complete a report, `signature_screen.dart` inserts entries into the `SyncQueue` table for each item that needs to be uploaded:
+
+1. **Report metadata** — `POST /api/reports` with the full report JSON payload.
+2. **Photos** — one `POST /api/files` entry per photo (multipart/form-data, `fileCategory: 'photo'`).
+3. **Client signature** — `POST /api/files` (`fileCategory: 'signature'`).
+4. **PDF** — `POST /api/files` (`fileCategory: 'pdf'`).
+
+For policy deliveries, `policy_delivery_signature_screen.dart` additionally enqueues:
+
+5. **Policy delivery record** — `POST /api/policy-deliveries`.
+6. **Delivery signature** — `POST /api/files` (`fileCategory: 'signature'`).
+7. **Individual report PDFs** — one `POST /api/files` per report in the delivery.
+
+The `SyncService` in `lib/features/sync/services/sync_service.dart` processes pending queue items in order. Before uploading a report, it calls `POST /api/sync/entities` to upsert all FK dependencies (user, printer, client, plant, area, catalog model) so the server can accept the report without constraint violations.
+
+## Download flow
+
+At the start of every sync run, `SyncService.downloadData()` calls `GET /api/sync/download` to fetch the full catalog from the server:
+
+```
+GET /api/sync/download
+```
+
+The response is upserted locally in topological dependency order:
+
+```
+catalogModels → clients → plants → areas → printers → policies → reports → technicians → assignments → visits
+```
+
+This seeds the device with all policies, visits, assigned printers, and technician data the server knows about. The download is non-fatal — if the device is offline, sync continues with the local data and shows a "Sin conexión — usando datos locales" status message.
+
+## SyncQueue table
+
+Defined in `lib/data/local/app_database.dart`:
+
+```dart
+class SyncQueue extends Table {
+  TextColumn get id => text()();
+  TextColumn get methodHttp => text()();           // 'GET' | 'POST' | 'PUT'
+  TextColumn get endpointDestino => text()();      // e.g. '/api/reports'
+  TextColumn get payloadJson => text()();          // JSON-serialized payload
+  TextColumn get entityType => text()();           // 'report' | 'file' | 'signature' | 'pdf' | 'policy_delivery'
+  TextColumn get entityId => text()();             // UUID of the source record
+  TextColumn get estadoPeticion =>
+      text().withDefault(const Constant('pending'))();  // 'pending' | 'synced' | 'failed'
+  IntColumn get intentosFallidos =>
+      integer().withDefault(const Constant(0))();  // retry counter
+  TextColumn get lastError => text().nullable()();  // last error message (truncated to 300 chars)
+  DateTimeColumn get updatedAt => dateTime().nullable()();
+}
+```
+
+## Retry logic and max attempts
+
+Each failed upload increments `intentosFallidos`. After `kMaxSyncAttempts` failures, the item is permanently marked `'failed'` and no longer retried:
+
+```dart
+/// Maximum number of upload attempts before permanently marking a sync item as failed.
+const int kMaxSyncAttempts = 3;
+```
+
+This constant is defined in `lib/core/constants.dart`.
+
+## JWT injection
+
+Before any sync run, `SyncService.runSync()` calls `AuthService.hasValidTokenForSync()`. If the token is absent or expired, the sync is rejected immediately and a `TokenExpiredException` is thrown — no requests are sent to the server.
+
+When the token is valid, it is read once with `AuthService.getToken()` and injected into every request header:
+
+```dart
+'Authorization': 'Bearer $authToken'
+```
+
+## Sync status values
+
+| Status | Meaning |
+|---|---|
+| `pending` | Queued, not yet attempted or retried after a failure |
+| `synced` | Successfully uploaded to the server |
+| `failed` | Reached `kMaxSyncAttempts` (3) failures; will not be retried |
+
+## When sync runs
+
+| Trigger | Action |
+|---|---|
+| After completing a report | Items enqueued in `SyncQueue`; sync can be triggered manually from the sync dashboard |
+| On app startup / manual trigger | `SyncService.runSync()` processes all `pending` items and downloads fresh data |
+| **Forzar Sync** button on login screen | Triggers a catalog download |
+
+<Note>
+The app stamps `lastSyncAt` on all local user records whenever at least one item uploads successfully, so the login screen can display the last sync time.
+</Note>
+
+## Troubleshooting
+
+**Items stuck as `failed`**
+
+If an item reaches 3 failed attempts it stays `failed` permanently. The admin can view the full sync history (with error messages) at `GET /api/admin/sync/history` in the admin panel. Common causes:
+
+- Server not reachable (wrong IP in `kServerBaseUrlDevice`).
+- JWT expired — log out and log in again to get a fresh token (valid for 7 days).
+- Missing local file (photo or PDF deleted from device storage).
+
+**Download does not update local data**
+
+Verify the device has a valid non-expired JWT. `hasValidTokenForSync()` must return `true` before `downloadData()` is called. If the token has expired, re-login first.
+
+**Entity type reference**
+
+| `entityType` | Upload endpoint |
+|---|---|
+| `report` | `POST /api/reports` |
+| `file` | `POST /api/files` |
+| `signature` | `POST /api/files` |
+| `pdf` | `POST /api/files` |
+| `policy_delivery` | `POST /api/policy-deliveries` |

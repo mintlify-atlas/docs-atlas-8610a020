@@ -1,0 +1,286 @@
+---
+title: "Admin — Reports"
+description: "List, view, and review technical service reports."
+---
+
+All admin endpoints require an `Authorization: Bearer <token>` header obtained from [`POST /api/auth/login`](/api/auth).
+
+---
+
+## GET /api/admin/reports
+
+List reports with optional filters and pagination. Results are ordered by `service_date` descending.
+
+### Query parameters
+
+<ParamField query="client_id" type="string">
+  Filter reports to printers belonging to this client UUID.
+</ParamField>
+
+<ParamField query="tech_id" type="string">
+  Filter reports by technician UUID.
+</ParamField>
+
+<ParamField query="status" type="string">
+  Filter by report status (e.g. `"pending_delivery"`, `"signed"`, `"Reviewed-Approved"`).
+</ParamField>
+
+<ParamField query="date_from" type="string">
+  ISO 8601 datetime lower bound for `service_date`.
+</ParamField>
+
+<ParamField query="date_to" type="string">
+  ISO 8601 datetime upper bound for `service_date`.
+</ParamField>
+
+<ParamField query="offset" type="number" default="0">
+  Number of records to skip for pagination.
+</ParamField>
+
+<ParamField query="limit" type="number" default="20">
+  Maximum records to return. Allowed range: 1–200.
+</ParamField>
+
+### Response
+
+<ResponseField name="total" type="number" required>
+  Total matching records before pagination.
+</ResponseField>
+
+<ResponseField name="offset" type="number" required>
+  Offset applied to this page.
+</ResponseField>
+
+<ResponseField name="limit" type="number" required>
+  Limit applied to this page.
+</ResponseField>
+
+<ResponseField name="items" type="object[]" required>
+  <Expandable title="item properties">
+    <ResponseField name="id" type="string">Report UUID.</ResponseField>
+    <ResponseField name="code" type="string">Human-readable code.</ResponseField>
+    <ResponseField name="service_type" type="string">Type of service performed.</ResponseField>
+    <ResponseField name="status" type="string">Current report status.</ResponseField>
+    <ResponseField name="service_date" type="string">ISO 8601 datetime of the service visit.</ResponseField>
+    <ResponseField name="sync_date" type="string">When the report was last synced from the mobile app.</ResponseField>
+    <ResponseField name="printer_serial" type="string">Serial number of the associated printer.</ResponseField>
+    <ResponseField name="client_name" type="string">Name of the client owning the printer.</ResponseField>
+    <ResponseField name="tech_name" type="string">Name of the technician who submitted the report.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl --request GET \
+  --url 'http://localhost:8000/api/admin/reports?status=pending_delivery&limit=10' \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+## GET /api/admin/reports/{id}
+
+Retrieve full detail for a single report, including joined printer, client, and technician information.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the report.
+</ParamField>
+
+### Response
+
+<ResponseField name="id" type="string" required>Report UUID.</ResponseField>
+<ResponseField name="code" type="string">Human-readable code.</ResponseField>
+<ResponseField name="printer_id" type="string" required>Printer UUID.</ResponseField>
+<ResponseField name="tech_id" type="string" required>Technician UUID.</ResponseField>
+<ResponseField name="service_type" type="string" required>Service type.</ResponseField>
+<ResponseField name="status" type="string" required>Current status.</ResponseField>
+<ResponseField name="service_date" type="string" required>ISO 8601 service datetime.</ResponseField>
+<ResponseField name="linear_inches_counter" type="number">Odometer in linear inches.</ResponseField>
+<ResponseField name="darkness_level" type="number">Print darkness setting.</ResponseField>
+<ResponseField name="label_type_id" type="string">UUID of the label type used.</ResponseField>
+<ResponseField name="technical_checkboxes" type="string">Raw JSON string of inspection checkbox results.</ResponseField>
+<ResponseField name="notes" type="string">Client-facing notes.</ResponseField>
+<ResponseField name="signature_name" type="string">Name of the signatory.</ResponseField>
+<ResponseField name="signature_role" type="string">Role of the signatory.</ResponseField>
+<ResponseField name="signature_image_path" type="string">Server path to the signature image file.</ResponseField>
+<ResponseField name="photo_paths" type="string">Raw JSON array of photo paths.</ResponseField>
+<ResponseField name="photo_count" type="number">Number of photos attached.</ResponseField>
+<ResponseField name="internal_notes" type="string">Admin-only internal notes.</ResponseField>
+<ResponseField name="sync_date" type="string">Last sync timestamp.</ResponseField>
+<ResponseField name="created_at" type="string">Record creation timestamp.</ResponseField>
+<ResponseField name="printer_serial" type="string">Printer serial number (joined).</ResponseField>
+<ResponseField name="printer_code" type="string">Printer code (joined).</ResponseField>
+<ResponseField name="client_name" type="string">Client name (joined).</ResponseField>
+<ResponseField name="tech_name" type="string">Technician name (joined).</ResponseField>
+<ResponseField name="tech_code" type="string">Technician code (joined).</ResponseField>
+
+### Example
+
+```bash
+curl --request GET \
+  --url http://localhost:8000/api/admin/reports/c1d2e3f4-0000-0000-0000-aabbccddeeff \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+## GET /api/admin/reports/{id}/files
+
+Return the URLs for all files (photos, signature, PDF) associated with a report.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the report.
+</ParamField>
+
+### Response
+
+<ResponseField name="photos" type="string[]" required>
+  List of relative URLs for photo files (e.g. `["/uploads/report/<id>/photo/img.jpg"]`).
+</ResponseField>
+
+<ResponseField name="signature" type="string">
+  Relative URL for the signature image, or `null` if not present.
+</ResponseField>
+
+<ResponseField name="pdf" type="string">
+  Relative URL for the generated PDF, or `null` if not present.
+</ResponseField>
+
+### Example
+
+```bash
+curl --request GET \
+  --url http://localhost:8000/api/admin/reports/c1d2e3f4-0000-0000-0000-aabbccddeeff/files \
+  --header 'Authorization: Bearer <token>'
+```
+
+```json
+{
+  "photos": [
+    "/uploads/report/c1d2e3f4-.../photo/img001.jpg"
+  ],
+  "signature": "/uploads/report/c1d2e3f4-.../signature/sig.png",
+  "pdf": null
+}
+```
+
+---
+
+## POST /api/admin/reports/{id}/review
+
+Approve or reject a report and optionally add internal notes. The report's status is updated to `"Reviewed-Approved"` or `"Reviewed-Rejected"`.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the report to review.
+</ParamField>
+
+### Request body
+
+<ParamField body="status" type="string" required>
+  Must be `"approved"` or `"rejected"`.
+</ParamField>
+
+<ParamField body="notes" type="string">
+  Optional internal notes that will be stored in `internal_notes` on the report.
+</ParamField>
+
+### Response
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the review was applied.
+</ResponseField>
+
+<ResponseField name="id" type="string" required>
+  UUID of the reviewed report.
+</ResponseField>
+
+<ResponseField name="status" type="string" required>
+  New status of the report (`"Reviewed-Approved"` or `"Reviewed-Rejected"`).
+</ResponseField>
+
+### Example
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/reports/c1d2e3f4-0000-0000-0000-aabbccddeeff/review \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "status": "approved",
+    "notes": "Servicio validado correctamente."
+  }'
+```
+
+```json
+{
+  "success": true,
+  "id": "c1d2e3f4-0000-0000-0000-aabbccddeeff",
+  "status": "Reviewed-Approved"
+}
+```
+
+---
+
+## GET /api/admin/sync/history
+
+Paginated view of the server-side sync log. Shows every entity sync attempt recorded by the mobile-app upload endpoints.
+
+### Query parameters
+
+<ParamField query="status" type="string">
+  Filter by sync result: `"synced"` or `"error"`.
+</ParamField>
+
+<ParamField query="entity_type" type="string">
+  Filter by entity type (e.g. `"report"`, `"policy_delivery"`).
+</ParamField>
+
+<ParamField query="offset" type="number" default="0">
+  Number of records to skip.
+</ParamField>
+
+<ParamField query="limit" type="number" default="50">
+  Maximum records to return. Allowed range: 1–500.
+</ParamField>
+
+### Response
+
+<ResponseField name="total" type="number" required>
+  Total matching log entries.
+</ResponseField>
+
+<ResponseField name="offset" type="number" required>
+  Offset applied to this page.
+</ResponseField>
+
+<ResponseField name="limit" type="number" required>
+  Limit applied to this page.
+</ResponseField>
+
+<ResponseField name="items" type="object[]" required>
+  <Expandable title="item properties">
+    <ResponseField name="id" type="string">Log entry UUID.</ResponseField>
+    <ResponseField name="entity_type" type="string">Type of entity synced (e.g. `"report"`).</ResponseField>
+    <ResponseField name="entity_id" type="string">UUID of the synced entity.</ResponseField>
+    <ResponseField name="action" type="string">Action taken: `"insert"`, `"update"`, `"upsert"`, or `"file_upload"`.</ResponseField>
+    <ResponseField name="status" type="string">Outcome: `"synced"` or `"error"`.</ResponseField>
+    <ResponseField name="error_message" type="string">Error detail when `status` is `"error"`, otherwise `null`.</ResponseField>
+    <ResponseField name="synced_at" type="string">ISO 8601 timestamp of the sync attempt.</ResponseField>
+    <ResponseField name="server_response" type="string">Raw JSON string of the server's internal response, or `null`.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl --request GET \
+  --url 'http://localhost:8000/api/admin/sync/history?status=error&limit=20' \
+  --header 'Authorization: Bearer <token>'
+```

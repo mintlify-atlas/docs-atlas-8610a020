@@ -1,0 +1,96 @@
+---
+title: "Authentication"
+description: "Obtain and use JWT tokens to authenticate API requests."
+---
+
+All protected endpoints require a signed JWT passed in the `Authorization` header. Tokens are issued by `POST /api/auth/login`.
+
+## POST /api/auth/login
+
+Validates credentials and returns a signed JWT. Mobile clients receive a **7-day token**; other clients receive the server default expiry.
+
+### Request body
+
+<ParamField body="email" type="string" required>
+  The user's email address.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Plain-text password. Verified against a PBKDF2-HMAC-SHA256 hash stored in the database.
+</ParamField>
+
+<ParamField body="client_type" type="string" default="mobile">
+  Pass `"mobile"` to receive a 7-day token (10 080 minutes). Any other value uses the server's default expiry.
+</ParamField>
+
+### Response
+
+<ResponseField name="access_token" type="string" required>
+  Signed JWT. Include this value in the `Authorization` header of every subsequent request.
+</ResponseField>
+
+<ResponseField name="token_type" type="string" required>
+  Always `"bearer"`.
+</ResponseField>
+
+<ResponseField name="user" type="object" required>
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">
+      UUID of the authenticated user.
+    </ResponseField>
+    <ResponseField name="code" type="string">
+      Human-readable user code (e.g. `T-0001`). May be `null` for admin accounts.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Display name.
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      Role assigned to the user, e.g. `"technician"` or `"admin"`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Using the token
+
+Include the token in every request that requires authentication:
+
+```bash
+Authorization: Bearer <access_token>
+```
+
+### Error codes
+
+| Status | Detail | Cause |
+|--------|--------|-------|
+| `401` | `"Credenciales incorrectas"` | Email not found or password does not match. |
+| `403` | `"Usuario desactivado"` | User account has been deactivated by an admin. |
+
+### Example
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/auth/login \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "email": "tecnico@example.com",
+    "password": "secret123",
+    "client_type": "mobile"
+  }'
+```
+
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "bearer",
+  "user": {
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "code": "T-0001",
+    "name": "Juan Pérez",
+    "role": "technician"
+  }
+}
+```
+
+<Note>
+  The Flutter mobile app always sends `client_type: "mobile"` to receive the 7-day token, enabling a full offline week without re-login.
+</Note>

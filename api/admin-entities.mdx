@@ -1,0 +1,423 @@
+---
+title: "Admin — Entities"
+description: "CRUD endpoints for clients, technicians, printers, plants, areas, and printer models."
+---
+
+All admin endpoints require an `Authorization: Bearer <token>` header obtained from [`POST /api/auth/login`](/api/auth).
+
+Deletions are **soft deletes** — records are deactivated (`is_active = false`) rather than removed from the database.
+
+---
+
+## Clients
+
+### GET /api/admin/clients
+
+List clients with aggregated counts for plants, printers, and active policies.
+
+<ParamField query="search" type="string">
+  Case-insensitive search against `name` and `rfc`.
+</ParamField>
+
+<ParamField query="offset" type="number" default="0">
+  Number of records to skip.
+</ParamField>
+
+<ParamField query="limit" type="number" default="20">
+  Maximum records to return. Allowed range: 1–200.
+</ParamField>
+
+**Response items:**
+
+<ResponseField name="id" type="string">Client UUID.</ResponseField>
+<ResponseField name="name" type="string">Company name.</ResponseField>
+<ResponseField name="rfc" type="string">Mexican tax ID (RFC).</ResponseField>
+<ResponseField name="address" type="string">Physical address.</ResponseField>
+<ResponseField name="is_active" type="boolean">Whether the client is active.</ResponseField>
+<ResponseField name="plant_count" type="number">Number of plants registered.</ResponseField>
+<ResponseField name="printer_count" type="number">Number of printers registered.</ResponseField>
+<ResponseField name="active_policy_count" type="number">Number of active maintenance policies.</ResponseField>
+
+```bash
+curl --request GET \
+  --url 'http://localhost:8000/api/admin/clients?search=Acme' \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+### POST /api/admin/clients
+
+Create a new client.
+
+<ParamField body="name" type="string" required>
+  Company name.
+</ParamField>
+
+<ParamField body="rfc" type="string">
+  Mexican tax ID (RFC). Optional.
+</ParamField>
+
+<ParamField body="address" type="string">
+  Physical address. Optional.
+</ParamField>
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/clients \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"name": "Acme S.A. de C.V.", "rfc": "ACM010101AAA"}'
+```
+
+---
+
+### PUT /api/admin/clients/{id}
+
+Update a client's mutable fields. All fields are optional; only provided fields are updated.
+
+<ParamField body="name" type="string">Updated company name.</ParamField>
+<ParamField body="rfc" type="string">Updated RFC.</ParamField>
+<ParamField body="address" type="string">Updated address.</ParamField>
+
+```bash
+curl --request PUT \
+  --url http://localhost:8000/api/admin/clients/c1c2c3c4-... \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"address": "Av. Insurgentes 123, CDMX"}'
+```
+
+---
+
+### DELETE /api/admin/clients/{id}
+
+Soft-delete a client (`is_active = false`). Returns `409` if already inactive.
+
+```bash
+curl --request DELETE \
+  --url http://localhost:8000/api/admin/clients/c1c2c3c4-... \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+## Technicians
+
+### GET /api/admin/technicians
+
+List technicians with their total report count and last sync timestamp.
+
+<ParamField query="offset" type="number" default="0">Number of records to skip.</ParamField>
+<ParamField query="limit" type="number" default="20">Maximum records to return. Allowed range: 1–200.</ParamField>
+
+**Response items:**
+
+<ResponseField name="id" type="string">User UUID.</ResponseField>
+<ResponseField name="code" type="string">Auto-generated technician code (e.g. `T-0001`).</ResponseField>
+<ResponseField name="name" type="string">Full name.</ResponseField>
+<ResponseField name="email" type="string">Login email.</ResponseField>
+<ResponseField name="role" type="string">Always `"technician"` in this list.</ResponseField>
+<ResponseField name="reports_count" type="number">Total reports submitted.</ResponseField>
+<ResponseField name="last_sync_at" type="string">Timestamp of the last successful sync, or `null`.</ResponseField>
+
+```bash
+curl --request GET \
+  --url http://localhost:8000/api/admin/technicians \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+### POST /api/admin/technicians
+
+Create a new technician account. The code is auto-incremented (`T-0001`, `T-0002`, …). Returns `409` if the email is already taken.
+
+<ParamField body="name" type="string" required>Full name.</ParamField>
+<ParamField body="email" type="string" required>Login email address. Must be unique.</ParamField>
+<ParamField body="password" type="string" required>Plain-text password. Stored as PBKDF2-HMAC-SHA256 hash.</ParamField>
+<ParamField body="role" type="string" default="technician">User role.</ParamField>
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/technicians \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"name": "Carlos López", "email": "carlos@example.com", "password": "secure123"}'
+```
+
+---
+
+### GET /api/admin/technicians/{id}
+
+Returns profile detail for a single technician including report count and signature URL.
+
+**Response fields:** `id`, `code`, `name`, `email`, `role`, `is_active`, `signature_url`, `last_sync_at`, `report_count`.
+
+---
+
+### GET /api/admin/technicians/{id}/reports
+
+List reports submitted by a specific technician, with optional date filtering.
+
+<ParamField query="date_from" type="string">ISO 8601 lower bound for `service_date`.</ParamField>
+<ParamField query="date_to" type="string">ISO 8601 upper bound for `service_date`.</ParamField>
+<ParamField query="offset" type="number" default="0">Number of records to skip.</ParamField>
+<ParamField query="limit" type="number" default="20">Maximum records to return. Allowed range: 1–100.</ParamField>
+
+**Response:** `{ "total": number, "items": [...] }` where each item has `id`, `code`, `service_type`, `service_date`, `status`, `printer_serial`, `client_name`.
+
+```bash
+curl --request GET \
+  --url 'http://localhost:8000/api/admin/technicians/t1t2t3t4-.../reports?limit=10' \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+### PUT /api/admin/technicians/{id}
+
+Update mutable fields. Returns `409` on email conflict.
+
+<ParamField body="name" type="string">Updated name.</ParamField>
+<ParamField body="email" type="string">Updated email.</ParamField>
+<ParamField body="role" type="string">Updated role.</ParamField>
+
+```bash
+curl --request PUT \
+  --url http://localhost:8000/api/admin/technicians/t1t2t3t4-... \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"name": "Carlos R. López"}'
+```
+
+---
+
+### DELETE /api/admin/technicians/{id}
+
+Soft-delete a technician. Returns `409` if already inactive.
+
+---
+
+## Printers
+
+### GET /api/admin/printers
+
+List printers with model info, location, and last-service status.
+
+<ParamField query="client_id" type="string">Filter by client UUID.</ParamField>
+<ParamField query="printer_status" type="string">Filter by derived status: `"Correcto"`, `"En Atención"`, or `"Sin Historial"`.</ParamField>
+<ParamField query="search" type="string">Search against serial number, code, model name, or brand.</ParamField>
+<ParamField query="offset" type="number" default="0">Number of records to skip.</ParamField>
+<ParamField query="limit" type="number" default="20">Maximum records to return. Allowed range: 1–200.</ParamField>
+
+**Response items:**
+
+<ResponseField name="id" type="string">Printer UUID.</ResponseField>
+<ResponseField name="code" type="string">Auto-generated code (e.g. `I-0001`).</ResponseField>
+<ResponseField name="serial_number" type="string">Hardware serial number.</ResponseField>
+<ResponseField name="client_name" type="string">Owning client name.</ResponseField>
+<ResponseField name="plant_name" type="string">Plant where the printer is located.</ResponseField>
+<ResponseField name="area_name" type="string">Area within the plant.</ResponseField>
+<ResponseField name="model_brand" type="string">Printer brand (e.g. `"Zebra"`).</ResponseField>
+<ResponseField name="model_name" type="string">Model name.</ResponseField>
+<ResponseField name="model_dpi" type="number">Print resolution in DPI.</ResponseField>
+<ResponseField name="last_service_date" type="string">Date of the most recent service report.</ResponseField>
+<ResponseField name="printer_status" type="string">`"Correcto"`, `"En Atención"`, or `"Sin Historial"`. Derived from the last report's `technical_checkboxes`.</ResponseField>
+
+```bash
+curl --request GET \
+  --url 'http://localhost:8000/api/admin/printers?printer_status=En+Atenci%C3%B3n' \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+### POST /api/admin/printers
+
+Create a new printer. Validates that `client_id`, `plant_id`, `area_id`, and `model_id` all exist. Returns `409` if the serial number is already registered.
+
+<ParamField body="serial_number" type="string" required>Hardware serial number. Must be unique.</ParamField>
+<ParamField body="qr_uuid" type="string">UUID embedded in the QR code. Auto-generated if omitted.</ParamField>
+<ParamField body="client_id" type="string" required>UUID of the owning client.</ParamField>
+<ParamField body="plant_id" type="string" required>UUID of the plant.</ParamField>
+<ParamField body="area_id" type="string" required>UUID of the area.</ParamField>
+<ParamField body="model_id" type="string" required>UUID of the catalog model.</ParamField>
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/printers \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "serial_number": "ZT621-00042",
+    "client_id": "c1c2c3c4-...",
+    "plant_id": "p1p2p3p4-...",
+    "area_id": "a1a2a3a4-...",
+    "model_id": "m1m2m3m4-..."
+  }'
+```
+
+---
+
+### GET /api/admin/printers/{id}
+
+Returns full detail for a printer including nested client, plant, area, and model objects.
+
+---
+
+### PUT /api/admin/printers/{id}
+
+Update a printer's mutable fields.
+
+<ParamField body="serial_number" type="string">New serial number. Returns `409` on conflict.</ParamField>
+<ParamField body="client_id" type="string">New owning client UUID.</ParamField>
+<ParamField body="plant_id" type="string">New plant UUID.</ParamField>
+<ParamField body="area_id" type="string">New area UUID.</ParamField>
+<ParamField body="model_id" type="string">New catalog model UUID.</ParamField>
+
+```bash
+curl --request PUT \
+  --url http://localhost:8000/api/admin/printers/i1i2i3i4-... \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"area_id": "a9a8a7a6-..."}'
+```
+
+---
+
+### DELETE /api/admin/printers/{id}
+
+Soft-delete a printer. Returns `409` if already inactive.
+
+---
+
+## Plants
+
+### GET /api/admin/plants
+
+List plants, optionally filtered by client.
+
+<ParamField query="client_id" type="string">Filter by client UUID.</ParamField>
+
+**Response items:** `id`, `name`, `client_id`, `contact_name`, `phone`.
+
+```bash
+curl --request GET \
+  --url 'http://localhost:8000/api/admin/plants?client_id=c1c2c3c4-...' \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+### POST /api/admin/plants
+
+Create a plant for a client. Returns `404` if `client_id` does not exist.
+
+<ParamField body="client_id" type="string" required>UUID of the owning client.</ParamField>
+<ParamField body="name" type="string" required>Plant name.</ParamField>
+<ParamField body="contact_name" type="string">Primary contact at this plant.</ParamField>
+<ParamField body="contact_phone" type="string">Contact phone number.</ParamField>
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/plants \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"client_id": "c1c2c3c4-...", "name": "Planta Norte", "contact_name": "Ana García"}'
+```
+
+---
+
+### PUT /api/admin/plants/{id}
+
+Update contact information for a plant.
+
+<ParamField body="contact_name" type="string">Updated contact name.</ParamField>
+<ParamField body="contact_phone" type="string">Updated contact phone.</ParamField>
+
+```bash
+curl --request PUT \
+  --url http://localhost:8000/api/admin/plants/p1p2p3p4-... \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"contact_phone": "+52 55 1234 5678"}'
+```
+
+---
+
+## Areas
+
+### GET /api/admin/areas
+
+List areas, optionally filtered by plant.
+
+<ParamField query="plant_id" type="string">Filter by plant UUID.</ParamField>
+
+**Response items:** `id`, `name`, `plant_id`.
+
+```bash
+curl --request GET \
+  --url 'http://localhost:8000/api/admin/areas?plant_id=p1p2p3p4-...' \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+### POST /api/admin/areas
+
+Create an area inside a plant. Returns `404` if `plant_id` does not exist.
+
+<ParamField body="plant_id" type="string" required>UUID of the parent plant.</ParamField>
+<ParamField body="name" type="string" required>Area name (e.g. `"Producción"`, `"Almacén"`).</ParamField>
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/areas \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"plant_id": "p1p2p3p4-...", "name": "Almacén"}'
+```
+
+---
+
+## Catalog models
+
+### GET /api/admin/catalog/models
+
+List all active printer models ordered by brand and model name.
+
+**Response items:** `id`, `brand`, `model_name`, `dpi`.
+
+```bash
+curl --request GET \
+  --url http://localhost:8000/api/admin/catalog/models \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+### POST /api/admin/catalog/models
+
+Add a new printer model to the catalog.
+
+<ParamField body="brand" type="string" required>Manufacturer name (e.g. `"Zebra"`).</ParamField>
+<ParamField body="model_name" type="string" required>Model designation (e.g. `"ZT621"`).</ParamField>
+<ParamField body="dpi" type="number" required>Print resolution in dots per inch.</ParamField>
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/catalog/models \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"brand": "Zebra", "model_name": "ZT621", "dpi": 300}'
+```
+
+```json
+{
+  "id": "m1m2m3m4-0000-0000-0000-aabbccddeeff",
+  "brand": "Zebra",
+  "model_name": "ZT621",
+  "dpi": 300
+}
+```

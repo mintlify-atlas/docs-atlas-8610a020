@@ -1,0 +1,119 @@
+---
+title: "Mobile app setup"
+description: "Configure and run the Flutter mobile app for Android and iOS."
+---
+
+## Requirements
+
+<CardGroup cols={2}>
+  <Card title="Flutter SDK" icon="mobile">
+    Flutter 3.x with Dart SDK `>=3.3.0 <4.0.0`
+  </Card>
+  <Card title="Dev dependencies" icon="code">
+    `drift_dev ^2.24.0` and `build_runner ^2.4.15` for code generation
+  </Card>
+</CardGroup>
+
+Key runtime packages used by the app:
+
+| Package | Version | Purpose |
+|---|---|---|
+| `drift` | `^2.24.0` | SQLite ORM (offline database) |
+| `flutter_riverpod` | `^2.6.1` | State management |
+| `go_router` | `^14.6.1` | Navigation |
+| `flutter_secure_storage` | `^9.0.0` | JWT storage |
+| `mobile_scanner` | `^5.0.0` | QR code scanning |
+| `http` | `^1.2.2` | HTTP client for sync |
+| `pdf` / `printing` | `^3.10.7` / `^5.11.0` | PDF generation and sharing |
+
+## Configure the server URL
+
+Open `lib/core/constants.dart` and set the correct backend address before running the app:
+
+```dart
+/// Backend API base URLs.
+///
+/// [kServerBaseUrl]       → localhost via Android emulator (10.0.2.2 maps to the host machine).
+/// [kServerBaseUrlDevice] → host machine LAN IP for physical devices. Update this to your machine's IP.
+const String kServerBaseUrl = 'http://10.0.2.2:8000';
+const String kServerBaseUrlDevice = 'http://192.168.1.20:8000';
+/// Maximum number of upload attempts before permanently marking a sync item as failed.
+const int kMaxSyncAttempts = 3;
+
+/// Secure-storage key for the JWT access token.
+const String kAuthTokenKey = 'auth_token';
+```
+
+<Info>
+`kServerBaseUrl` uses Android's special loopback alias `10.0.2.2`, which routes to the host machine inside the emulator. For a physical device on the same Wi-Fi network, update `kServerBaseUrlDevice` to your machine's local IP address (find it with `ipconfig` on Windows or `ifconfig` on Mac/Linux).
+</Info>
+
+`SyncService` and `AuthService` both default to `kServerBaseUrlDevice`, so only that constant needs updating for physical device testing.
+
+## Install dependencies
+
+```bash
+flutter pub get
+```
+
+## Generate Drift database code
+
+The SQLite schema uses Drift's code generation. Run this once after cloning, and again whenever you change `lib/data/local/app_database.dart`:
+
+```bash
+dart run build_runner build --delete-conflicting-outputs
+```
+
+This generates `lib/data/local/app_database.g.dart` with the typed table companions and query helpers.
+
+## Run the app
+
+```bash
+flutter run
+```
+
+To target a specific device:
+
+```bash
+flutter run -d emulator-5554   # Android emulator
+flutter run -d <device-id>     # Physical device (get ID with flutter devices)
+```
+
+<Warning>
+On a physical device, make sure `kServerBaseUrlDevice` points to the correct LAN IP. The emulator and the physical device use different network addresses to reach the host machine.
+</Warning>
+
+## Authentication
+
+The app uses JWT authentication against `POST /api/auth/login`. On the **Login** screen, the technician enters their email or technician ID (e.g. `T-0001`) and password.
+
+The `AuthService` in `lib/features/auth/services/auth_service.dart` handles the full lifecycle:
+
+- On successful login, the JWT and user data are persisted in `flutter_secure_storage` under the key defined by `kAuthTokenKey`.
+- The token's `exp` claim is decoded locally (no external package) and stored as an ISO-8601 string.
+- `isLoggedIn()` returns `true` even when the token has expired, so technicians can open the app offline.
+- `hasValidTokenForSync()` checks expiry before any network sync and returns `false` when re-login is required.
+
+The login screen also shows a **Forzar Sync** button that triggers a catalog download from the server.
+
+## Theme
+
+The app uses a dark industrial Material 3 theme. Key colors defined in `login_screen.dart`:
+
+| Token | Hex | Usage |
+|---|---|---|
+| Screen background | `#0D1117` | Page scaffold |
+| Card background | `#161B22` | Cards and panels |
+| Card border | `#293445` | Card outlines |
+| Primary blue | `#136DEC` | Buttons and highlights |
+
+## App permissions
+
+The app requests the following permissions at runtime via `permission_handler ^12.0.1`:
+
+| Permission | Reason |
+|---|---|
+| **Camera** | Capture equipment photos during a service report |
+| **Storage / Media** | Read photos from the gallery and write PDF files |
+
+Permissions are managed through `lib/features/reports/providers/permissions_provider.dart`. The photo capture section in `express_capture_screen.dart` requires at least one photo before you can proceed to the summary screen.

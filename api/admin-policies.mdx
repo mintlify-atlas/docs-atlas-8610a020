@@ -1,0 +1,411 @@
+---
+title: "Admin — Policies"
+description: "Create and manage maintenance policies, printer assignments, and scheduled visits."
+---
+
+All admin endpoints require an `Authorization: Bearer <token>` header obtained from [`POST /api/auth/login`](/api/auth).
+
+---
+
+## GET /api/admin/policies
+
+List maintenance policies with a computed status and printer count.
+
+### Query parameters
+
+<ParamField query="client_id" type="string">
+  Filter by client UUID.
+</ParamField>
+
+<ParamField query="status" type="string">
+  Filter by computed status: `"Active"`, `"Expiring"`, or `"Expired"`.
+</ParamField>
+
+<ParamField query="offset" type="number" default="0">
+  Number of records to skip.
+</ParamField>
+
+<ParamField query="limit" type="number" default="20">
+  Maximum records to return. Allowed range: 1–200.
+</ParamField>
+
+### Response
+
+<ResponseField name="total" type="number" required>Total matching records.</ResponseField>
+<ResponseField name="offset" type="number" required>Offset applied.</ResponseField>
+<ResponseField name="limit" type="number" required>Limit applied.</ResponseField>
+<ResponseField name="items" type="object[]" required>
+  <Expandable title="item properties">
+    <ResponseField name="id" type="string">Policy UUID.</ResponseField>
+    <ResponseField name="code" type="string">Auto-generated code (e.g. `P-001`).</ResponseField>
+    <ResponseField name="folio" type="string">Unique folio in `POL-YYYY-NNN` format.</ResponseField>
+    <ResponseField name="client_name" type="string">Name of the associated client.</ResponseField>
+    <ResponseField name="coverage_type" type="string">Coverage description.</ResponseField>
+    <ResponseField name="start_date" type="string">ISO 8601 policy start date.</ResponseField>
+    <ResponseField name="end_date" type="string">ISO 8601 policy end date.</ResponseField>
+    <ResponseField name="status" type="string">Computed status: `"Active"`, `"Expiring"` (within 30 days), or `"Expired"`.</ResponseField>
+    <ResponseField name="printer_count" type="number">Number of printers assigned to this policy.</ResponseField>
+    <ResponseField name="sla_notes" type="string">SLA terms or notes.</ResponseField>
+    <ResponseField name="frequency_maintenance" type="string">Maintenance frequency (e.g. `"Trimestral"`, `"Mensual"`).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl --request GET \
+  --url 'http://localhost:8000/api/admin/policies?status=Expiring' \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+## POST /api/admin/policies
+
+Create a new maintenance policy. Returns `404` if `client_id` does not exist, `409` if the folio is already taken, and `422` if `start_date >= end_date`.
+
+### Request body
+
+<ParamField body="client_id" type="string" required>
+  UUID of the client this policy belongs to.
+</ParamField>
+
+<ParamField body="folio" type="string" required>
+  Unique folio identifier (e.g. `"POL-2026-001"`). Use `GET /api/admin/policies/next-folio` for the suggested next value.
+</ParamField>
+
+<ParamField body="start_date" type="string" required>
+  ISO 8601 datetime for the start of the policy period.
+</ParamField>
+
+<ParamField body="end_date" type="string" required>
+  ISO 8601 datetime for the end of the policy period. Must be after `start_date`.
+</ParamField>
+
+<ParamField body="coverage_type" type="string" required>
+  Coverage type description.
+</ParamField>
+
+<ParamField body="sla_notes" type="string">
+  SLA terms or additional notes.
+</ParamField>
+
+<ParamField body="frequency_maintenance" type="string">
+  Maintenance frequency keyword used to auto-generate visits: `"Mensual"`, `"Bimestral"`, `"Trimestral"`, `"Semestral"`, or `"Anual"`.
+</ParamField>
+
+### Example
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/policies \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "client_id": "c1c2c3c4-...",
+    "folio": "POL-2026-001",
+    "start_date": "2026-01-01T00:00:00",
+    "end_date": "2026-12-31T23:59:59",
+    "coverage_type": "Todo Incluido",
+    "frequency_maintenance": "Trimestral"
+  }'
+```
+
+---
+
+## GET /api/admin/policies/{id}
+
+Retrieve full policy detail including all assigned printers.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>Policy UUID.</ParamField>
+
+### Response
+
+Same fields as the list item, plus:
+
+<ResponseField name="client_id" type="string">UUID of the client.</ResponseField>
+<ResponseField name="printers" type="object[]">
+  <Expandable title="printer properties">
+    <ResponseField name="id" type="string">Printer UUID.</ResponseField>
+    <ResponseField name="code" type="string">Printer code.</ResponseField>
+    <ResponseField name="serial_number" type="string">Hardware serial number.</ResponseField>
+    <ResponseField name="plant_name" type="string">Plant where the printer is located.</ResponseField>
+    <ResponseField name="area_name" type="string">Area within the plant.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl --request GET \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-... \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+## PUT /api/admin/policies/{id}
+
+Update mutable fields of a policy. Status is recalculated based on the updated `end_date`. All fields are optional.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>Policy UUID.</ParamField>
+
+### Request body
+
+<ParamField body="folio" type="string">New folio. Returns `409` if already taken by another policy.</ParamField>
+<ParamField body="start_date" type="string">New start datetime.</ParamField>
+<ParamField body="end_date" type="string">New end datetime.</ParamField>
+<ParamField body="coverage_type" type="string">Updated coverage type.</ParamField>
+<ParamField body="sla_notes" type="string">Updated SLA notes.</ParamField>
+<ParamField body="frequency_maintenance" type="string">Updated maintenance frequency.</ParamField>
+
+```bash
+curl --request PUT \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-... \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"end_date": "2027-06-30T23:59:59", "sla_notes": "Response time 4h"}'
+```
+
+---
+
+## DELETE /api/admin/policies/{id}
+
+Soft-delete a policy by setting its status to `"Deleted"`. Returns `409` if already deleted.
+
+```bash
+curl --request DELETE \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-... \
+  --header 'Authorization: Bearer <token>'
+```
+
+```json
+{"success": true, "id": "p1p2p3p4-..."}
+```
+
+---
+
+## POST /api/admin/policies/{id}/printers
+
+Assign one or more printers to a policy. Printers must belong to the same client as the policy. Duplicate assignments are silently skipped.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>Policy UUID.</ParamField>
+
+### Request body
+
+<ParamField body="printer_ids" type="string[]" required>
+  Array of printer UUIDs to assign.
+</ParamField>
+
+### Response
+
+<ResponseField name="success" type="boolean" required>`true` on success.</ResponseField>
+<ResponseField name="added" type="string[]">UUIDs of printers newly assigned.</ResponseField>
+<ResponseField name="skipped" type="string[]">UUIDs already assigned (no-op).</ResponseField>
+<ResponseField name="invalid" type="string[]">UUIDs that could not be found.</ResponseField>
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-.../printers \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"printer_ids": ["i1i2i3i4-...", "i5i6i7i8-..."]}'
+```
+
+---
+
+## DELETE /api/admin/policies/{id}/printers/{printer_id}
+
+Remove a printer from a policy. Returns `404` if the printer is not assigned.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>Policy UUID.</ParamField>
+<ParamField path="printer_id" type="string" required>Printer UUID to remove.</ParamField>
+
+```bash
+curl --request DELETE \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-.../printers/i1i2i3i4-... \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+## GET /api/admin/policies/{id}/visits
+
+List all scheduled visits for a policy, ordered by `visit_number`.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>Policy UUID.</ParamField>
+
+### Response (array)
+
+<ResponseField name="id" type="string">Visit UUID.</ResponseField>
+<ResponseField name="policy_id" type="string">Parent policy UUID.</ResponseField>
+<ResponseField name="visit_number" type="number">Sequential visit number (1-based).</ResponseField>
+<ResponseField name="scheduled_date" type="string">ISO 8601 date of the scheduled visit.</ResponseField>
+<ResponseField name="status" type="string">`"scheduled"`, `"in_progress"`, or `"completed"`.</ResponseField>
+<ResponseField name="started_at" type="string">Timestamp when the visit was set to `in_progress`, or `null`.</ResponseField>
+<ResponseField name="completed_at" type="string">Timestamp when the visit was completed, or `null`.</ResponseField>
+<ResponseField name="created_at" type="string">Record creation timestamp.</ResponseField>
+<ResponseField name="attended_count" type="number">Reports with `pending_delivery` status for this policy's printers at query time.</ResponseField>
+<ResponseField name="total_printers" type="number">Total printers assigned to the policy.</ResponseField>
+
+```bash
+curl --request GET \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-.../visits \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+## POST /api/admin/policies/{id}/visits/generate
+
+Auto-generate visits based on `policy.frequency_maintenance`. Visits are spaced evenly between `start_date` and `end_date`.
+
+Frequency-to-visit-count mapping:
+
+| `frequency_maintenance` | Visits generated |
+|-------------------------|-----------------|
+| `Mensual` | 12 |
+| `Bimestral` | 6 |
+| `Trimestral` | 4 |
+| `Semestral` | 2 |
+| `Anual` | 1 |
+
+<Note>
+  This endpoint returns `409` if the policy already has visits. Delete all existing visits first with `DELETE /api/admin/policies/{id}/visits` before regenerating.
+</Note>
+
+### Path parameters
+
+<ParamField path="id" type="string" required>Policy UUID.</ParamField>
+
+### Request body
+
+Send an empty JSON object `{}`. The visit count and schedule are derived entirely from the policy's `frequency_maintenance`, `start_date`, and `end_date`.
+
+### Response
+
+Array of generated `PolicyVisitItem` objects (same shape as `GET /visits`).
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-.../visits/generate \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{}'
+```
+
+---
+
+## PATCH /api/admin/policies/{id}/visits/{visit_id}
+
+Update the status (and optionally the scheduled date) of a visit.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>Policy UUID.</ParamField>
+<ParamField path="visit_id" type="string" required>Visit UUID.</ParamField>
+
+### Request body
+
+<ParamField body="status" type="string" required>
+  New status: `"scheduled"`, `"in_progress"`, or `"completed"`.
+  Setting `"in_progress"` records `started_at`. Setting `"completed"` records `completed_at`.
+</ParamField>
+
+<ParamField body="scheduled_date" type="string">
+  ISO 8601 date string to reschedule the visit (e.g. `"2026-04-15"`).
+</ParamField>
+
+<Note>
+  Only one visit per policy can be `in_progress` at a time. The endpoint returns `409` if another visit of the same policy is already in progress.
+</Note>
+
+### Response
+
+Updated `PolicyVisitItem` object.
+
+```bash
+curl --request PATCH \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-.../visits/v1v2v3v4-... \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"status": "in_progress"}'
+```
+
+```json
+{
+  "id": "v1v2v3v4-...",
+  "policy_id": "p1p2p3p4-...",
+  "visit_number": 2,
+  "scheduled_date": "2026-04-15",
+  "status": "in_progress",
+  "started_at": "2026-04-15T08:30:00",
+  "completed_at": null,
+  "created_at": "2026-01-01T00:00:00",
+  "attended_count": 3,
+  "total_printers": 5
+}
+```
+
+---
+
+## DELETE /api/admin/policies/{id}/visits
+
+Delete **all** visits for a policy. Use this before calling `generate` again when you need to regenerate the visit schedule.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>Policy UUID.</ParamField>
+
+```bash
+curl --request DELETE \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-.../visits \
+  --header 'Authorization: Bearer <token>'
+```
+
+```json
+{"success": true, "deleted": 4}
+```
+
+---
+
+## DELETE /api/admin/policies/{id}/visits/{visit_id}
+
+Delete a single visit. Returns `204 No Content` on success.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>Policy UUID.</ParamField>
+<ParamField path="visit_id" type="string" required>Visit UUID.</ParamField>
+
+```bash
+curl --request DELETE \
+  --url http://localhost:8000/api/admin/policies/p1p2p3p4-.../visits/v1v2v3v4-... \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+## GET /api/admin/policies/next-folio
+
+Returns the next suggested folio in `POL-YYYY-NNN` format for the current year. Use this to pre-fill the folio field when creating a new policy.
+
+```bash
+curl --request GET \
+  --url http://localhost:8000/api/admin/policies/next-folio \
+  --header 'Authorization: Bearer <token>'
+```
+
+```json
+{"folio": "POL-2026-005"}
+```

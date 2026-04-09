@@ -1,0 +1,249 @@
+---
+title: "Architecture"
+description: "System design and offline-first approach of the Servicios Main PC platform."
+---
+
+Servicios Main PC is a three-layer platform: a Flutter mobile app, a FastAPI backend, and a React admin panel. The mobile app is the primary data-entry surface; it works fully offline and syncs with the backend asynchronously.
+
+## Three-layer overview
+
+| Layer | Technology | Role |
+|-------|-----------|------|
+| **Mobile** | Flutter + Drift + Riverpod + GoRouter | Offline-first data capture, PDF generation, sync client |
+| **Backend** | FastAPI + SQLAlchemy + PostgreSQL + Alembic | REST API, file storage, JWT auth, admin data |
+| **Admin web** | React + TypeScript + Tailwind CSS + Vite | Report review, fleet management, policy configuration |
+| **Auth** | JWT (7-day expiry) | Shared between mobile app and admin panel |
+
+## Stack details
+
+<CardGroup cols={2}>
+  <Card title="Mobile app" icon="mobile">
+    **Flutter** with Dart SDK `>=3.3.0`
+
+    - **Drift** `^2.24.0` — SQLite ORM with type-safe code generation
+    - **Riverpod** `^2.6.1` — reactive state management
+    - **GoRouter** `^14.6.1` — declarative navigation with typed route args
+    - **flutter_secure_storage** `^9.0.0` — encrypted JWT storage
+    - **mobile_scanner** `^5.0.0` — QR code scanning
+    - **pdf** + **printing** — on-device PDF generation with embedded signatures
+    - **http** `^1.2.2` — sync HTTP client
+  </Card>
+  <Card title="Backend" icon="server">
+    **FastAPI** `0.111.0` on Python 3.11+
+
+    - **SQLAlchemy** `2.0.30` — ORM with async-compatible session management
+    - **Alembic** `1.13.1` — schema migrations (6 migration files)
+    - **PostgreSQL** — primary data store with UUID primary keys
+    - **python-jose** — JWT creation and verification
+    - **aiofiles** — async file I/O for photo and PDF uploads
+    - `UPLOAD_DIR` served as a static mount at `/uploads`
+  </Card>
+  <Card title="Admin panel" icon="chart-line">
+    **React** + **TypeScript** built with Vite
+
+    - **Tailwind CSS** — utility-first styling
+    - **Axios** — typed API calls to the backend
+    - React Router for client-side navigation
+    - All API calls centralized in `admin-web/src/api/endpoints.ts`
+  </Card>
+  <Card title="Authentication" icon="lock">
+    **JWT** issued on `POST /api/auth/login`
+
+    - 7-day expiry for mobile clients
+    - Algorithm: `HS256`
+    - Stored in `flutter_secure_storage` under the key `auth_token`
+    - Injected into every sync request by the mobile app
+    - Passwords hashed with PBKDF2-HMAC-SHA256 + salt (Python stdlib, no extra dependencies)
+  </Card>
+</CardGroup>
+
+## Offline-first design
+
+The mobile app stores all data in a local SQLite database (Drift schema v9) and never requires a network connection to create or view reports. Sync with the backend is eventual and asynchronous.
+
+```
+Mobile device (SQLite)
+    │
+    │  1. Technician creates report
+    │     → saved to local Reports table
+    │     → photos saved to device storage
+    │     → entry added to SyncQueue table
+    │
+    ▼
+SyncQueue (local)
+    │
+    │  2. When connectivity is available:
+    │     → sync_service.dart processes queue entries
+    │     → retries up to kMaxSyncAttempts (3) on failure
+    │
+    ▼
+FastAPI backend  →  POST /api/reports
+                 →  POST /api/files (photos, signatures)
+    │
+    ▼
+PostgreSQL (source of truth)
+```
+
+<Note>
+  `kMaxSyncAttempts = 3` is defined in `lib/core/constants.dart`. After three failed attempts, a sync item is permanently marked as failed and excluded from future retries.
+</Note>
+
+## Data flow: creating a report
+
+1. The technician scans a printer QR code or searches by serial number.
+2. The app loads printer details from the local SQLite `Printers` table (synced from server on last download).
+3. The technician completes the 8-item technical checklist, captures photos, and records the counter and label type.
+4. The technician and client sign on-device using the signature canvas.
+5. The app generates a PDF with embedded signatures via `pdf_service.dart`.
+6. The completed report is written to the local `Reports` table and a `SyncQueue` entry is created.
+7. `sync_service.dart` picks up the queue entry and uploads the report to `POST /api/reports`, then uploads each file to `POST /api/files`.
+
+## Sync model
+
+Sync is bidirectional. The mobile app both uploads and downloads data.
+
+| Direction | What is transferred | Endpoints |
+|-----------|--------------------|----|
+| Upload | Reports, bulk reports | `POST /api/reports`, `POST /api/reports/bulk` |
+| Upload | Photos, signatures, PDFs | `POST /api/files` |
+| Download | Policies, visits, assigned printers | `GET /api/sync/download` |
+| Status | Pending / synced / failed counts | `GET /api/sync/status` |
+
+## Signature and delivery logic
+
+The signature flow branches based on whether the report is linked to an active policy visit:
+
+| Condition | Result |
+|-----------|--------|
+| No policy | `Signed` — individual signature, report finalized immediately |
+| Policy with no `in_progress` visit | `Signed` — individual signature |
+| Policy with an `in_progress` visit | `pending_delivery` — signature deferred to global delivery at visit completion |
+
+When a visit is completed, `policy_delivery_signature_screen.dart` captures a single global delivery signature that is embedded into a delivery PDF covering all reports in that visit.
+
+## Navigation structure
+
+The app uses GoRouter with named routes and typed arguments. The router is defined in `lib/core/router/app_router.dart` and bootstrapped via Riverpod:
+
+```dart lib/core/router/app_router.dart
+final routerProvider = Provider<GoRouter>((ref) {
+  final RouterNotifier notifier = RouterNotifier(ref);
+
+  return GoRouter(
+    initialLocation: '/login',
+    debugLogDiagnostics: true,
+    refreshListenable: notifier,
+    redirect: notifier.redirect,
+    routes: <RouteBase>[
+      // ... named routes
+    ],
+  );
+});
+```
+
+Key routes:
+
+| Route | Screen |
+|-------|--------|
+| `/login` | `LoginScreen` |
+| `/dashboard` | `MainDashboardScreen` |
+| `/capture` | `ExpressCaptureScreen` — report creation |
+| `/signature` | `SignatureScreen` |
+| `/policies` | `PolicyDashboardScreen` |
+| `/policy-delivery` | `PolicyDeliveryScreen` |
+| `/sync` | `SyncDashboardScreen` |
+| `/printer/:serialNumber` | `PrinterDetailScreen` |
+
+## Database schema
+
+### Local SQLite (Drift v9)
+
+The mobile app maintains a full local copy of all entities it needs. Tables:
+
+| Table | Purpose |
+|-------|---------|
+| `Users` | Authenticated technician profile |
+| `Clients` | Customer companies |
+| `Plants` | Physical sites belonging to a client |
+| `Areas` | Zones within a plant |
+| `Printers` | Individual barcode printers (Zebra and similar) |
+| `Reports` | Technical service reports with checklist JSON and photo paths |
+| `Policies` | Maintenance coverage agreements |
+| `PolicyPrinters` | Many-to-many: printers assigned to a policy |
+| `PolicyVisits` | Scheduled and completed maintenance visits |
+| `SyncQueue` | Outbound upload queue with status tracking |
+
+### PostgreSQL (backend source of truth)
+
+```sql
+users          id(UUID), code(T-0001), name, email, role, password_hash, signature_path
+clients        id(UUID), code(C-0001), name, rfc, address, is_active
+plants         id(UUID), client_id, name, contact_name, contact_phone
+areas          id(UUID), plant_id, name
+printers       id(UUID), code(I-0001), serial_number, qr_uuid, client_id, plant_id, area_id, model_id
+reports        id(UUID), code(R-0001), printer_id, tech_id, service_type, status, technical_checkboxes(JSON)
+policies       id(UUID), code(P-0001), client_id, start_date, end_date, coverage_type, frequency, status
+policy_printers  (policy_id, printer_id)  — many-to-many
+policy_visits  id(UUID), policy_id, scheduled_date, status, visited_printers_json, completed_at
+sync_queue     id(UUID), entity_type, entity_id, method_http, endpoint, payload_json, request_status
+```
+
+<Info>
+  All primary keys are `UUID` strings. This is a deliberate choice for Drift/Flutter compatibility — Drift maps `String` UUIDs directly without a conversion layer.
+</Info>
+
+## Backend entry point
+
+The FastAPI app is defined in `server/app/main.py`. On startup it creates any missing database tables and ensures the upload directory exists:
+
+```python server/app/main.py
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: create all tables if they don't exist yet
+    import app.models  # noqa: F401 — registers all mappers with Base.metadata
+    Base.metadata.create_all(bind=engine)
+    logger.info("Database tables ready")
+
+    # Ensure upload directory exists
+    upload_path = Path(settings.upload_dir)
+    upload_path.mkdir(parents=True, exist_ok=True)
+    logger.info("Upload directory ready: %s", settings.upload_dir)
+    yield
+```
+
+Uploaded files are served as static assets mounted at `/uploads`:
+
+```python server/app/main.py
+app.mount("/uploads", StaticFiles(directory=str(_upload_path)), name="uploads")
+```
+
+## Configuration
+
+The backend reads all configuration from `server/.env` via `pydantic-settings`:
+
+```python server/app/config.py
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env")
+
+    database_url: str
+    secret_key: str
+    algorithm: str = "HS256"
+    access_token_expire_minutes: int = 60
+    upload_dir: str = "/var/smp/uploads"
+    max_file_size_mb: int = 10
+    cors_origins: list[str] = ["*"]
+    log_level: str = "INFO"
+    app_env: str = "production"
+```
+
+<Warning>
+  `cors_origins` defaults to `["*"]` for development. Restrict this to your admin panel's domain in production.
+</Warning>
+
+## Technical decisions
+
+- **UUID primary keys** across all models — required for Drift/Flutter string-based ID compatibility.
+- **`technical_checkboxes` and `photo_paths` as `Text` JSON** — avoids complex array column types while keeping the schema portable.
+- **PBKDF2-HMAC-SHA256 + salt** for password hashing using Python's `hashlib` stdlib — no additional dependency on `bcrypt` or `argon2`.
+- **Human-readable codes** generated with `_next_code()`: `T-0001` for technicians, `C-0001` for clients, `I-0001` for printers, `R-0001` for reports, `P-0001` for policies.
+- **`UPLOAD_DIR=./uploads`** is relative and created automatically — no manual directory setup required in development.

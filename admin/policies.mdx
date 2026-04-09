@@ -1,0 +1,164 @@
+---
+title: "Maintenance policies"
+description: "Create and manage maintenance contracts, printer assignments, and scheduled visits."
+---
+
+A **policy** is a maintenance contract that covers a client's printer fleet for a defined period. It specifies the coverage type, maintenance frequency, start and end dates, and which printers are included. Technicians in the mobile app see the policies assigned to them and use them to record structured maintenance visits.
+
+**Page:** `/policies` — `admin-web/src/pages/PoliciesPage.tsx`
+
+**API:** `GET/POST/PUT/DELETE /api/admin/policies`
+
+---
+
+## Policy list
+
+The policies table shows:
+
+| Column | Description |
+|---|---|
+| **Código** | Auto-generated code, e.g., `P-0001` |
+| **Folio** | Human-assigned folio, e.g., `POL-2026-001` |
+| **Cliente** | Client name |
+| **Cobertura** | Coverage type (`Básica`, `Extendida`, or `Premium`) |
+| **Vigencia** | Start date → end date |
+| **Impresoras** | Number of printers covered |
+| **Estado** | `Activa`, `Por vencer`, or `Vencida` |
+
+### Policy statuses
+
+| Status value | Label | Description |
+|---|---|---|
+| `Active` | Activa | Contract is current |
+| `Expiring` | Por vencer | Contract is approaching its end date |
+| `Expired` | Vencida | Contract end date has passed |
+
+### Filtering
+
+Filter by **Client** or **Status** using the dropdowns above the table. Click **Limpiar** to reset both filters.
+
+---
+
+## Creating a policy
+
+Click **Nueva póliza** to open the create modal. All fields marked with `*` are required.
+
+### Policy fields
+
+| Field | Format | Notes |
+|---|---|---|
+| `client_id` | UUID | Required; locked after creation |
+| `folio` | Free text, e.g., `POL-2026-001` | Auto-suggested by `GET /api/admin/policies/next-folio` |
+| `coverage_type` | `Básica`, `Extendida`, or `Premium` | Required |
+| `frequency_maintenance` | See frequency options below | Required |
+| `start_date` | Date (ISO) | Required; must be before `end_date` |
+| `end_date` | Date (ISO) | Required |
+| `sla_notes` | Free text | Optional; SLA conditions or response times |
+
+### Frequency options
+
+The maintenance frequency controls how many visits are generated automatically:
+
+| Option | Visits per year |
+|---|---|
+| `Mensual (12 visitas)` | 12 |
+| `Bimestral (6 visitas)` | 6 |
+| `Trimestral (4 visitas)` | 4 |
+| `Semestral (2 visitas)` | 2 |
+| `Anual (1 visita)` | 1 |
+
+---
+
+## Assigning printers
+
+Within the create or edit modal, you can assign printers to the policy. Only printers belonging to the selected client are shown.
+
+1. Select a client (required before printers load).
+2. Click **Agregar equipos** to open the printer picker panel.
+3. Search by serial number or code.
+4. Click a printer row to add it to the policy.
+5. Remove a printer by clicking the **×** button next to it.
+
+The printer list is stored as a many-to-many relationship (`policy_printers` table). When editing an existing policy, the modal syncs the assignment:
+
+```typescript
+// Remove deselected printers
+DELETE /api/admin/policies/{id}/printers/{printer_id}
+
+// Add newly selected printers
+POST /api/admin/policies/{id}/printers
+// Body: { "printer_ids": ["uuid1", "uuid2"] }
+```
+
+---
+
+## Managing visits
+
+After creating a policy, open its **assignment panel** by clicking the assign icon on the policy row. The panel has three sections: technician assignments, visits, and delivery history.
+
+### Generating visits
+
+Click **Generar visitas** to automatically distribute visit dates across the policy period based on the selected `frequency_maintenance`:
+
+```
+POST /api/admin/policies/{id}/visits/generate
+```
+
+The backend creates one `PolicyVisit` record per scheduled occurrence and spaces the `scheduled_date` values evenly between `start_date` and `end_date`. Each visit is created with status `scheduled`.
+
+<Note>
+  You can only generate visits once. If you need to change the schedule, click **Regenerar** — this deletes all non-completed visits and re-generates them from the current frequency.
+</Note>
+
+### Visit list
+
+Generated visits appear in a numbered list inside the assignment panel:
+
+```
+Visita 1/12   15 ene 2026   Programada     [Activar]
+Visita 2/12   15 feb 2026   Programada
+Visita 3/12   15 mar 2026   En curso       3/8 equipos
+Visita 4/12   15 abr 2026   Programada
+```
+
+### Activating a visit
+
+A visit with status `scheduled` shows an **Activar** button, provided no other visit is currently `in_progress`. Clicking **Activar** calls:
+
+```
+PATCH /api/admin/policies/{id}/visits/{visit_id}
+Body: { "status": "in_progress" }
+```
+
+Once activated, the visit becomes visible to technicians in the mobile app. Technicians scan or search printers during the visit, and the progress counter (`attended_count / total_printers`) updates in real time.
+
+### Visit statuses
+
+| Status | Label | Description |
+|---|---|---|
+| `scheduled` | Programada | Created but not yet started |
+| `in_progress` | En curso | Activated; technicians are working on it |
+| `completed` | Completada | All printers attended; delivery signature recorded |
+
+### Visit progress fields
+
+The `PolicyVisit` record tracks:
+
+| Field | Description |
+|---|---|
+| `visited_printers_json` | JSON array of printer IDs attended during the visit |
+| `attended_count` | Derived count of attended printers |
+| `total_printers` | Total printers in the policy |
+| `completed_at` | Timestamp set when the visit is completed |
+
+---
+
+## Delivery history
+
+Once a visit is completed, the mobile app records a delivery event with a global signature from the client representative. Each delivery appears in the **Historial de entregas** section of the assignment panel, showing:
+
+- Delivery date
+- Signer name and role
+- Number of printers serviced
+
+Click **Ver detalle** to open the delivery detail modal, which lists every service report associated with that delivery along with the printer model, serial number, service type, and report status.

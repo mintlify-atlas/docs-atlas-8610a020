@@ -1,80 +1,209 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick start"
+description: "Get the backend, admin panel, and Flutter app running in under 15 minutes."
 ---
 
-## Get started in three steps
+This guide walks you through running all three components of Servicios Main PC locally: the FastAPI backend, the React admin panel, and the Flutter mobile app.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before you start, make sure you have the following installed:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+| Tool | Version | Notes |
+|------|---------|-------|
+| Python | 3.11+ | Used by the FastAPI backend |
+| PostgreSQL | 14+ | The backend's primary database |
+| Node.js | 18+ | Required to run the React admin panel |
+| Flutter SDK | 3.3+ | Required for the mobile app |
 
-### Step 2: Deploy your changes
+<Info>
+  The Flutter app requires `dart sdk >=3.3.0`. Run `flutter doctor` to verify your setup before proceeding.
+</Info>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+## Backend setup
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/Vicpip/appServicios-TT.git
+    cd appServicios-TT
+    ```
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Create and activate a virtual environment">
+    <CodeGroup>
+      ```bash Linux / macOS
+      cd server
+      python -m venv venv
+      source venv/bin/activate
+      ```
 
-### Step 3: Go live
+      ```bash Windows
+      cd server
+      python -m venv venv
+      venv\Scripts\activate
+      ```
+    </CodeGroup>
+  </Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+  <Step title="Install Python dependencies">
+    ```bash
+    pip install -r requirements.txt
+    ```
 
-## Next steps
+    The key packages installed are:
 
-Now that you have your docs running, explore these key features:
+    | Package | Version |
+    |---------|---------|
+    | `fastapi` | 0.111.0 |
+    | `uvicorn[standard]` | 0.29.0 |
+    | `sqlalchemy` | 2.0.30 |
+    | `psycopg2-binary` | 2.9.9 |
+    | `alembic` | 1.13.1 |
+    | `pydantic` | 2.7.1 |
+    | `python-jose[cryptography]` | 3.3.0 |
+  </Step>
 
-<CardGroup cols={2}>
+  <Step title="Configure environment variables">
+    Create a `server/.env` file with the following variables:
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+    ```env server/.env
+    DATABASE_URL=postgresql://usuario:contraseña@localhost:5432/servicios_mainpc
+    SECRET_KEY=clave_secreta_larga
+    UPLOAD_DIR=./uploads
+    ```
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+    | Variable | Description |
+    |----------|-------------|
+    | `DATABASE_URL` | PostgreSQL connection string |
+    | `SECRET_KEY` | Secret used to sign JWT tokens |
+    | `UPLOAD_DIR` | Directory for uploaded photos, signatures, and PDFs. Created automatically on startup. |
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+    <Warning>
+      Use a long, random value for `SECRET_KEY` in production. JWTs issued to mobile clients are valid for 7 days.
+    </Warning>
+  </Step>
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+  <Step title="Run database migrations">
+    Apply all Alembic migrations to initialize the schema:
 
+    ```bash
+    alembic upgrade head
+    ```
+
+    This runs all six migration files in order, from the initial schema through to policy visits support.
+  </Step>
+
+  <Step title="Start the backend server">
+    <CodeGroup>
+      ```bash Linux / macOS
+      uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+      ```
+
+      ```bash Windows
+      uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+      ```
+    </CodeGroup>
+
+    The API is now available at `http://localhost:8000`. Visit `http://localhost:8000/docs` to open the interactive Swagger UI.
+
+    <Note>
+      The `--host 0.0.0.0` flag is required so physical Android devices on your LAN can reach the server. Omit it if you're only using an emulator.
+    </Note>
+  </Step>
+</Steps>
+
+## Admin web setup
+
+<Steps>
+  <Step title="Install dependencies">
+    From the repository root, navigate to the admin panel directory and install packages:
+
+    ```bash
+    cd admin-web
+    npm install
+    ```
+  </Step>
+
+  <Step title="Start the dev server">
+    ```bash
+    npm run dev
+    ```
+
+    The admin panel is available at `http://localhost:5173`. It connects to the backend at `http://localhost:8000` by default.
+  </Step>
+</Steps>
+
+## Flutter app setup
+
+<Steps>
+  <Step title="Set your server IP address">
+    Open `lib/core/constants.dart` and update `kServerBaseUrlDevice` to your machine's local IP address:
+
+    ```dart lib/core/constants.dart
+    /// Backend API base URLs.
+    ///
+    /// [kServerBaseUrl]       → localhost via Android emulator (10.0.2.2 maps to the host machine).
+    /// [kServerBaseUrlDevice] → host machine LAN IP for physical devices. Update this to your machine's IP.
+    const String kServerBaseUrl = 'http://10.0.2.2:8000';
+    const String kServerBaseUrlDevice = 'http://192.168.1.20:8000';
+    ```
+
+    - Use `kServerBaseUrl` (`http://10.0.2.2:8000`) if you're running on an Android emulator — `10.0.2.2` maps to your host machine.
+    - Update `kServerBaseUrlDevice` to your machine's actual LAN IP (e.g. `192.168.1.20`) for physical devices.
+
+    <Tip>
+      Find your LAN IP with `ipconfig` on Windows or `ifconfig` / `ip addr` on Linux/macOS.
+    </Tip>
+  </Step>
+
+  <Step title="Install Flutter dependencies">
+    From the repository root:
+
+    ```bash
+    flutter pub get
+    ```
+  </Step>
+
+  <Step title="Generate Drift database code">
+    The app uses Drift for its local SQLite database. Generate the required code before running:
+
+    ```bash
+    dart run build_runner build --delete-conflicting-outputs
+    ```
+
+    <Note>
+      Re-run this command any time you modify a Drift table definition in `lib/data/local/app_database.dart`.
+    </Note>
+  </Step>
+
+  <Step title="Run the app">
+    ```bash
+    flutter run
+    ```
+
+    The app starts on your connected device or emulator and opens on the login screen. Log in with credentials you created via the admin panel or directly in PostgreSQL.
+  </Step>
+</Steps>
+
+## What's running
+
+Once all three components are up:
+
+<CardGroup cols={3}>
+  <Card title="Backend API" icon="server">
+    `http://localhost:8000`
+
+    Swagger docs at `/docs`
+  </Card>
+  <Card title="Admin panel" icon="chart-line">
+    `http://localhost:5173`
+
+    React + Vite dev server
+  </Card>
+  <Card title="Flutter app" icon="mobile">
+    Running on device or emulator
+
+    Connects to your LAN IP
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

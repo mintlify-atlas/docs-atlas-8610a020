@@ -1,0 +1,69 @@
+---
+title: "Authentication"
+description: "Authenticate with the Servicios Main PC API using JWT tokens."
+---
+
+All API endpoints (except `/api/auth/login` itself) require a valid JWT. Tokens are issued at login and must be sent with every subsequent request.
+
+## Obtain a token
+
+Send a `POST` request to `/api/auth/login` with a JSON body containing the user's email address and password.
+
+```bash title="Login request"
+curl -X POST https://your-server/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "tecnico@example.com", "password": "your-password", "client_type": "mobile"}'
+```
+
+A successful response returns a bearer token and the authenticated user's profile:
+
+```json title="Login response"
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "bearer",
+  "user": {
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "code": "T-0001",
+    "name": "Juan Pérez",
+    "role": "technician"
+  }
+}
+```
+
+<Info>
+  Pass `"client_type": "mobile"` to receive a **7-day token** (10,080 minutes). Omitting it or passing any other value uses the server default expiry. The Flutter app always sends `"mobile"`.
+</Info>
+
+## Use the token
+
+Include the token in the `Authorization` header of every request using the `Bearer` scheme:
+
+```bash title="Authenticated request"
+curl https://your-server/api/sync/download \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+## Token lifetime
+
+Tokens are valid for **7 days** from the time of issue. After expiration you must log in again to obtain a new token.
+
+<Note>
+  The mobile app stores the token in `flutter_secure_storage` and injects it automatically into every sync request. You only need to handle token storage manually when integrating from a custom client.
+</Note>
+
+## Error responses
+
+| Status | When it occurs |
+|--------|---------------|
+| `401 Unauthorized` | Token is missing, malformed, or expired |
+| `403 Forbidden` | Token is valid but the role lacks permission for the endpoint |
+
+A `401` response includes a `WWW-Authenticate: Bearer` header and the detail:
+
+```json title="401 response body"
+{
+  "detail": "Token inválido o expirado"
+}
+```
+
+When you receive a `401`, discard the stored token and redirect the user to log in again.

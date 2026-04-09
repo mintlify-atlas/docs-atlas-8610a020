@@ -1,0 +1,161 @@
+---
+title: "Backend setup"
+description: "Deploy and configure the Servicios Main PC FastAPI backend."
+---
+
+This page covers everything you need to get the FastAPI backend running: installing dependencies, configuring environment variables, applying database migrations, and starting the server.
+
+## Prerequisites
+
+| Tool | Version | Notes |
+|------|---------|-------|
+| Python | 3.11+ | 3.14 recommended |
+| PostgreSQL | 14+ | Primary database |
+| pip | Latest | Bundled with Python |
+
+## Installation
+
+<Steps>
+  <Step title="Create and activate a virtual environment">
+    Run the following from inside the `server/` directory:
+
+    <CodeGroup>
+      ```bash Linux / macOS
+      cd server
+      python -m venv venv
+      source venv/bin/activate
+      ```
+
+      ```bash Windows
+      cd server
+      python -m venv venv
+      venv\Scripts\activate
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Install dependencies">
+    ```bash
+    pip install -r requirements.txt
+    ```
+
+    Key packages installed:
+
+    | Package | Version | Purpose |
+    |---------|---------|---------|
+    | `fastapi` | 0.111.0 | Web framework |
+    | `uvicorn[standard]` | 0.29.0 | ASGI server |
+    | `sqlalchemy` | 2.0.30 | ORM and query builder |
+    | `psycopg2-binary` | 2.9.9 | PostgreSQL driver |
+    | `alembic` | 1.13.1 | Database migrations |
+    | `pydantic` | 2.7.1 | Request/response validation |
+    | `pydantic-settings` | 2.2.1 | `.env` file loading |
+    | `python-jose[cryptography]` | 3.3.0 | JWT signing and verification |
+    | `python-multipart` | 0.0.9 | File upload support |
+    | `aiofiles` | 23.2.1 | Async file I/O |
+  </Step>
+
+  <Step title="Configure environment variables">
+    Create a `server/.env` file. The backend reads it automatically on startup via `pydantic-settings`.
+
+    ```env server/.env
+    DATABASE_URL=postgresql://usuario:contraseña@localhost:5432/servicios_mainpc
+    SECRET_KEY=clave_secreta_larga
+    UPLOAD_DIR=./uploads
+    LOG_LEVEL=INFO
+    CORS_ORIGINS=["http://localhost:5173"]
+    ```
+
+    | Variable | Required | Default | Description |
+    |----------|----------|---------|-------------|
+    | `DATABASE_URL` | Yes | — | PostgreSQL connection string |
+    | `SECRET_KEY` | Yes | — | Secret used to sign JWT tokens |
+    | `UPLOAD_DIR` | No | `/var/smp/uploads` | Directory for uploaded photos, signatures, and PDFs. Created automatically on startup. |
+    | `LOG_LEVEL` | No | `INFO` | Python logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
+    | `CORS_ORIGINS` | No | `["*"]` | JSON array of allowed origins for CORS |
+
+    <Warning>
+      Use a long, random value for `SECRET_KEY` in production. Tokens issued to mobile clients are valid for 7 days — a weak secret puts all active sessions at risk.
+    </Warning>
+
+    <Tip>
+      Set `CORS_ORIGINS=["http://localhost:5173"]` during development to restrict access to the local admin panel only.
+    </Tip>
+  </Step>
+
+  <Step title="Run database migrations">
+    Apply all six Alembic migrations to initialize the full schema:
+
+    ```bash
+    alembic upgrade head
+    ```
+
+    This applies the following migrations in order:
+
+    | Revision | Description |
+    |----------|-------------|
+    | `000` | Initial schema — creates all tables |
+    | `001` | Drops FK constraints from `reports` (offline-first sync) |
+    | `002` | Adds `password_hash` to `users` |
+    | `003` | Adds `policy_printer_assignments` table and `signature_image_path` to `policy_deliveries` |
+    | `004` | Adds `frequency_maintenance` column to `policies` |
+    | `005` | Adds `policy_visits` table |
+
+    See [Data model](/backend/database) for the complete schema reference.
+  </Step>
+
+  <Step title="Start the server">
+    ```bash
+    uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+    ```
+
+    The `--host 0.0.0.0` flag is required so physical Android devices on your LAN can reach the server. Omit it if you're only using an emulator.
+
+    <Note>
+      Remove `--reload` in production. Use a process manager such as `systemd` or `supervisor` to keep the server running.
+    </Note>
+  </Step>
+</Steps>
+
+## Verifying the server
+
+Once the server is running, you can confirm it is healthy with a quick request:
+
+```bash
+curl http://localhost:8000/
+```
+
+Expected response:
+
+```json
+{
+  "message": "Servicios Main PC API",
+  "version": "1.0.0",
+  "docs": "/docs"
+}
+```
+
+## API documentation
+
+The backend exposes two interactive API documentation interfaces automatically:
+
+| URL | Interface |
+|-----|-----------|
+| `/docs` | Swagger UI — interactive request builder |
+| `/api/redoc` | ReDoc — read-only reference |
+
+## Static file serving
+
+Uploaded files (photos, technician signatures, and generated PDFs) are served as static files from the `/uploads` route.
+
+The backend mounts the directory configured in `UPLOAD_DIR` at startup:
+
+```
+GET /uploads/<filename>
+```
+
+For example, a photo saved to `./uploads/photos/abc123.jpg` is accessible at `http://localhost:8000/uploads/photos/abc123.jpg`.
+
+<Info>
+  The upload directory is created automatically when the server starts. You do not need to create it manually.
+</Info>

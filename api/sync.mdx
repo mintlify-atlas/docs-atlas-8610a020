@@ -1,0 +1,398 @@
+---
+title: "Sync endpoints"
+description: "Upload reports and files from the mobile app, and download policy data."
+---
+
+All sync endpoints require an `Authorization: Bearer <token>` header. Tokens are obtained from [`POST /api/auth/login`](/api/auth).
+
+---
+
+## POST /api/reports
+
+Upsert a single report from the mobile app. If a report with the same `id` already exists it is updated; otherwise a new record is created.
+
+### Request body
+
+<ParamField body="id" type="string" required>
+  Client-generated UUID for the report. Used as the upsert key.
+</ParamField>
+
+<ParamField body="code" type="string">
+  Human-readable report code (e.g. `R-0042`).
+</ParamField>
+
+<ParamField body="printer_id" type="string" required>
+  UUID of the printer this report is associated with.
+</ParamField>
+
+<ParamField body="tech_id" type="string" required>
+  UUID of the technician who performed the service.
+</ParamField>
+
+<ParamField body="service_type" type="string" required>
+  Type of service performed (e.g. `"Preventivo"`, `"Correctivo"`).
+</ParamField>
+
+<ParamField body="status" type="string" required>
+  Report status (e.g. `"pending_sync"`, `"pending_delivery"`, `"signed"`).
+</ParamField>
+
+<ParamField body="service_date" type="string" required>
+  ISO 8601 datetime of the service visit.
+</ParamField>
+
+<ParamField body="linear_inches_counter" type="number">
+  Odometer reading in linear inches.
+</ParamField>
+
+<ParamField body="darkness_level" type="number">
+  Darkness/print density level setting.
+</ParamField>
+
+<ParamField body="label_type_id" type="string">
+  UUID of the label type used during service.
+</ParamField>
+
+<ParamField body="technical_checkboxes" type="object">
+  JSON object of checkbox key/boolean pairs capturing the technician's inspection results (e.g. `{"Rodillo dañado": false, "Cabezal dañado": true}`).
+</ParamField>
+
+<ParamField body="notes" type="string">
+  Public notes visible to the client.
+</ParamField>
+
+<ParamField body="signature_name" type="string">
+  Name of the person who signed the report.
+</ParamField>
+
+<ParamField body="signature_role" type="string">
+  Role of the signatory.
+</ParamField>
+
+<ParamField body="internal_notes" type="string">
+  Internal notes visible only to admins.
+</ParamField>
+
+<ParamField body="supersedes_report_id" type="string">
+  UUID of a previous report this one replaces.
+</ParamField>
+
+<ParamField body="photo_paths" type="string[]">
+  Array of local file paths for photos captured during the visit.
+</ParamField>
+
+<ParamField body="photo_count" type="number">
+  Total number of photos captured.
+</ParamField>
+
+<ParamField body="signature_block_id" type="string">
+  UUID of the signature block entity.
+</ParamField>
+
+<ParamField body="report_block_status" type="string">
+  Block status of the report.
+</ParamField>
+
+<ParamField body="created_at" type="string">
+  ISO 8601 datetime when the report was originally created on the device. Defaults to server time if omitted.
+</ParamField>
+
+### Response
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the report was persisted successfully.
+</ResponseField>
+
+<ResponseField name="entity_id" type="string" required>
+  The `id` that was sent in the request body.
+</ResponseField>
+
+<ResponseField name="server_id" type="string" required>
+  UUID of the record as stored on the server (same as `entity_id`).
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable result message.
+</ResponseField>
+
+### Example
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/reports \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "id": "c1d2e3f4-0000-0000-0000-aabbccddeeff",
+    "printer_id": "p1p2p3p4-0000-0000-0000-111122223333",
+    "tech_id": "t1t2t3t4-0000-0000-0000-444455556666",
+    "service_type": "Preventivo",
+    "status": "pending_delivery",
+    "service_date": "2026-04-09T10:00:00",
+    "linear_inches_counter": 12500,
+    "technical_checkboxes": {"Rodillo dañado": false, "Cabezal dañado": false},
+    "photo_count": 2
+  }'
+```
+
+---
+
+## POST /api/reports/bulk
+
+Upsert multiple reports in a single request. Each item in `items` follows the same schema as the single-report endpoint.
+
+### Request body
+
+<ParamField body="items" type="object[]" required>
+  Array of sync items.
+  <Expandable title="item properties">
+    <ResponseField name="entity_id" type="string">
+      Client-side UUID identifying this item in the batch.
+    </ResponseField>
+    <ResponseField name="payload" type="object">
+      Full report object. Same fields as `POST /api/reports`.
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+<ResponseField name="total" type="number" required>
+  Total number of items submitted.
+</ResponseField>
+
+<ResponseField name="succeeded" type="number" required>
+  Number of reports persisted successfully.
+</ResponseField>
+
+<ResponseField name="failed" type="number" required>
+  Number of reports that could not be saved.
+</ResponseField>
+
+<ResponseField name="results" type="object[]" required>
+  Per-item result. Same shape as the single-report response.
+</ResponseField>
+
+### Example
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/reports/bulk \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "items": [
+      {
+        "entity_id": "aaa-111",
+        "payload": {
+          "id": "aaa-111",
+          "printer_id": "p1p2p3p4-...",
+          "tech_id": "t1t2t3t4-...",
+          "service_type": "Correctivo",
+          "status": "pending_delivery",
+          "service_date": "2026-04-09T09:00:00",
+          "linear_inches_counter": 9000,
+          "technical_checkboxes": {},
+          "photo_count": 0
+        }
+      }
+    ]
+  }'
+```
+
+---
+
+## POST /api/files
+
+Upload a photo or signature file captured by the mobile app. Uses `multipart/form-data`. Files are deduplicated by SHA-256 hash.
+
+### Request fields (multipart/form-data)
+
+<ParamField body="file" type="file" required>
+  The binary file to upload (photo or signature image).
+</ParamField>
+
+<ParamField body="entity_type" type="string" required>
+  The type of entity this file belongs to (e.g. `"report"`).
+</ParamField>
+
+<ParamField body="entity_id" type="string" required>
+  UUID of the entity the file is attached to.
+</ParamField>
+
+<ParamField body="file_category" type="string" required>
+  Category of the file: `"photo"`, `"signature"`, or `"pdf"`.
+</ParamField>
+
+### Response
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the file was stored successfully.
+</ResponseField>
+
+<ResponseField name="entity_id" type="string" required>
+  The `entity_id` sent in the request.
+</ResponseField>
+
+<ResponseField name="server_id" type="string" required>
+  UUID of the `File` record on the server.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Server-side storage path of the saved file.
+</ResponseField>
+
+### Example
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/files \
+  --header 'Authorization: Bearer <token>' \
+  --form 'entity_type=report' \
+  --form 'entity_id=c1d2e3f4-0000-0000-0000-aabbccddeeff' \
+  --form 'file_category=photo' \
+  --form 'file=@/path/to/photo.jpg'
+```
+
+<Note>
+  Files are stored at `UPLOAD_DIR/{entity_type}/{entity_id}/{file_category}/{filename}`. If an identical file (same SHA-256 hash) already exists, the server reuses the existing `File` record and only creates a new `EntityFile` link.
+</Note>
+
+---
+
+## GET /api/sync/status
+
+Returns aggregate counts from the server-side sync log. Useful for the mobile app dashboard.
+
+### Response
+
+<ResponseField name="synced_total" type="number" required>
+  Total number of entities that have been successfully synced to the server.
+</ResponseField>
+
+<ResponseField name="failed" type="number" required>
+  Total number of sync attempts that resulted in an error.
+</ResponseField>
+
+<ResponseField name="pending_reports" type="number" required>
+  Always `0` — the server does not maintain a pending queue; the mobile app owns that state.
+</ResponseField>
+
+### Example
+
+```bash
+curl --request GET \
+  --url http://localhost:8000/api/sync/status \
+  --header 'Authorization: Bearer <token>'
+```
+
+```json
+{
+  "synced_total": 148,
+  "failed": 3,
+  "pending_reports": 0
+}
+```
+
+---
+
+## GET /api/sync/download
+
+Returns the full catalog required for the mobile app to seed its local SQLite database. Includes clients, plants, areas, catalog models, printers, policies, recent reports (last 90 days), technicians, printer assignments, and policy visits.
+
+### Response
+
+<ResponseField name="clients" type="object[]">
+  Active clients. Fields: `id`, `name`, `rfc`, `address`, `isActive`.
+</ResponseField>
+
+<ResponseField name="plants" type="object[]">
+  All plants. Fields: `id`, `clientId`, `name`, `contactName`, `phone`.
+</ResponseField>
+
+<ResponseField name="areas" type="object[]">
+  All areas. Fields: `id`, `plantId`, `name`.
+</ResponseField>
+
+<ResponseField name="catalogModels" type="object[]">
+  Active printer models. Fields: `id`, `brand`, `modelName`, `dpi`, `isActive`.
+</ResponseField>
+
+<ResponseField name="printers" type="object[]">
+  Active printers. Fields: `id`, `code`, `qrUuid`, `serialNumber`, `clientId`, `plantId`, `areaId`, `modelId`, `isActive`.
+</ResponseField>
+
+<ResponseField name="policies" type="object[]">
+  Non-deleted policies. Fields: `id`, `code`, `folio`, `clientId`, `coverageType`, `startDate`, `endDate`, `status`, `slaNotes`, `frequencyMaintenance`, `printerIds`.
+</ResponseField>
+
+<ResponseField name="reports" type="object[]">
+  Non-deleted reports with a service date within the last 90 days.
+</ResponseField>
+
+<ResponseField name="technicians" type="object[]">
+  Active technician users. Fields: `id`, `code`, `name`, `email`, `role`.
+</ResponseField>
+
+<ResponseField name="policyPrinterAssignments" type="object[]">
+  All technician-to-printer assignments. Fields: `id`, `policyId`, `printerId`, `technicianId`, `assignedAt`.
+</ResponseField>
+
+<ResponseField name="policyVisits" type="object[]">
+  All policy visits. Fields: `id`, `policyId`, `visitNumber`, `scheduledDate`, `status`, `startedAt`, `completedAt`, `createdAt`.
+</ResponseField>
+
+### Example
+
+```bash
+curl --request GET \
+  --url http://localhost:8000/api/sync/download \
+  --header 'Authorization: Bearer <token>'
+```
+
+---
+
+## POST /api/sync/entities
+
+Upsert a batch of reference entities (catalog models, users, clients, plants, areas, printers) from the mobile app. Entities are processed in topological order to satisfy foreign key constraints.
+
+### Request body
+
+<ParamField body="entities" type="object[]" required>
+  Array of entity objects to upsert.
+  <Expandable title="entity properties">
+    <ResponseField name="type" type="string">
+      Entity type: `"catalog_model"`, `"user"`, `"client"`, `"plant"`, `"area"`, or `"printer"`.
+    </ResponseField>
+    <ResponseField name="data" type="object">
+      Entity payload. Field names may use either camelCase (mobile) or snake_case. The `id` field is required in all cases.
+    </ResponseField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+<ResponseField name="succeeded" type="number" required>Number of entities upserted successfully.</ResponseField>
+<ResponseField name="failed" type="number" required>Number of entities that could not be processed.</ResponseField>
+<ResponseField name="errors" type="string[]">Error messages for failed entities, in `"type:id — reason"` format.</ResponseField>
+
+### Example
+
+```bash
+curl --request POST \
+  --url http://localhost:8000/api/sync/entities \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "entities": [
+      {
+        "type": "client",
+        "data": {"id": "c1c2c3c4-...", "name": "Acme S.A.", "isActive": true}
+      },
+      {
+        "type": "printer",
+        "data": {"id": "i1i2i3i4-...", "clientId": "c1c2c3c4-...", "serialNumber": "ZT621-001", "isActive": true}
+      }
+    ]
+  }'
+```

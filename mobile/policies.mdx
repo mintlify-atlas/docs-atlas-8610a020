@@ -1,0 +1,97 @@
+---
+title: "Maintenance policies"
+description: "View and complete policy-based service visits from the mobile app."
+---
+
+## What is a maintenance policy?
+
+A maintenance policy is a client coverage agreement that defines:
+
+- The **client** covered by the contract.
+- A **set of assigned printers** that receive scheduled maintenance.
+- A **coverage type** (Básica, Extendida, or Premium).
+- A **maintenance frequency** (monthly, bimonthly, quarterly, semi-annual, or annual), which determines how many visits are scheduled per year.
+- A **validity period** (start and end dates).
+
+Policies and their printer assignments are managed in the admin web panel and downloaded to the mobile app during sync. The mobile app is read-only with respect to policy configuration — technicians can only view policies and complete visits.
+
+## Viewing the policy dashboard
+
+Navigate to **Pólizas** from the main dashboard to open `policy_dashboard_screen.dart`. The screen shows all policies synced to the device, with filter chips:
+
+- **Todas** — all policies
+- **Vigentes** — active (end date more than 30 days away)
+- **Por Vencer** — expiring within 30 days
+- **Vencidas** — past end date
+
+You can also search by client name or policy folio. Each policy card shows the folio, client name, validity range, and number of covered printers.
+
+If any reports are in `pending_delivery` status for a policy, a blue banner appears at the top of the screen listing the policies with pending reports and a **Iniciar entrega** button. The same **VER RESUMEN** button also appears directly on the affected policy card.
+
+## Starting a visit
+
+When you scan or select a printer that belongs to a policy with an active visit, `printer_confirmation_screen.dart` displays a **"Visit X/N in progress"** banner showing the current visit number out of the total for that policy period.
+
+This banner signals that any report you create for this printer will be saved as `pending_delivery` rather than `Signed`. The `signature_screen.dart` detects the active visit automatically via `activeVisitProvider` — you do not need to manually select the visit mode.
+
+## Registering visited equipment
+
+For each printer included in the active visit, create a service report following the standard report flow. When you reach the signature screen:
+
+1. The screen detects the active visit for that printer's policy.
+2. The report is saved with `status: 'pending_delivery'` without requesting an individual client signature.
+3. You are taken to the policy delivery success screen, confirming the equipment was registered.
+
+Repeat this for every printer in the visit. The policy dashboard tracks how many reports are pending delivery.
+
+## Completing a delivery
+
+Once all equipment for a visit has been serviced, initiate the global delivery from the policy dashboard:
+
+<Steps>
+  <Step title="Open the delivery screen">
+    Tap **Iniciar entrega** on the pending delivery banner, or tap **VER RESUMEN** on the policy card. This opens `policy_delivery_screen.dart`, which lists all `pending_delivery` reports for that policy.
+  </Step>
+
+  <Step title="Collect the global delivery signature">
+    Tap **Confirmar Entrega** to open `policy_delivery_signature_screen.dart`. Enter the signer's full name and role, then collect the client's signature on the canvas. This single signature covers all equipment serviced during the visit.
+  </Step>
+
+  <Step title="Automatic visit completion">
+    After the signature is confirmed, the screen:
+    1. Creates a `PolicyDelivery` record in the local database.
+    2. Updates all `pending_delivery` reports to `signed`.
+    3. If no `pending_delivery` reports remain for the policy, marks the active `in_progress` visit as `completed`.
+    4. Enqueues the delivery record, signature file, and individual PDFs for sync.
+    5. Generates the global delivery PDF (`delivery_<id>_resumen.pdf`) with all equipment listed and the delivery signature embedded.
+  </Step>
+
+  <Step title="Delivery success screen">
+    `policy_delivery_success_screen.dart` confirms how many reports were included in the delivery and shows the policy folio. From here you can return to the dashboard or navigate to another policy.
+  </Step>
+</Steps>
+
+## How `pending_delivery` differs from regular signatures
+
+| Aspect | `Signed` (regular) | `pending_delivery` (policy visit) |
+|---|---|---|
+| Individual signature | Collected at report creation | Not collected |
+| Client signs | Once per equipment | Once for all equipment at delivery |
+| PDF generated | At report save | At delivery confirmation |
+| Visit auto-completed | N/A | Yes, when all reports are delivered |
+| Sync endpoint | `POST /api/reports` | `POST /api/reports` + `POST /api/policy-deliveries` |
+
+<Warning>
+A `pending_delivery` report cannot be delivered individually — it always requires the global delivery flow through the policy dashboard. If a technician closes the app before completing the delivery, the pending reports remain in the local database and the banner reappears on next launch.
+</Warning>
+
+## Key screens
+
+| File | Role |
+|---|---|
+| `lib/features/policies/presentation/policy_dashboard_screen.dart` | Policy list with status filters and pending delivery banner |
+| `lib/features/policies/presentation/policy_delivery_screen.dart` | Lists all pending reports for a policy before delivery |
+| `lib/features/policies/presentation/policy_delivery_signature_screen.dart` | Global delivery signature canvas |
+| `lib/features/policies/presentation/policy_delivery_success_screen.dart` | Delivery confirmation screen |
+| `lib/features/policies/presentation/visit_summary_screen.dart` | Per-visit summary of serviced equipment |
+| `lib/features/printers/presentation/printer_confirmation_screen.dart` | Printer confirmation with active visit banner |
